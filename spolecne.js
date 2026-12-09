@@ -4,9 +4,9 @@
 /** Parametry z adresy (?s=…&k=…) – uloží se, aby aplikace z plochy fungovala i bez nich. */
 function parametry(klicUlozeni) {
   const q = new URLSearchParams(location.search || location.hash.replace(/^#/, '?'));
-  const p = { s: q.get('s') || '', d: q.get('d') || '', k: q.get('k') || '', a: q.get('a') || '' };
+  const p = { s: q.get('s') || '', d: q.get('d') || '', k: q.get('k') || '', a: q.get('a') || '', u: q.get('u') || '' };
   if (q.has('prihlasit')) { localStorage.removeItem(klicUlozeni); return p; }   // nové přihlášení (jiná instalace)
-  if (p.s && (p.k || p.a)) {
+  if (p.s && (p.k || p.a || p.u)) {
     localStorage.setItem(klicUlozeni, JSON.stringify(p));
     return p;
   }
@@ -61,12 +61,16 @@ function navodPlocha(box, odkaz, klicSkryti) {
   } else if (jeIos) {
     kroky = ['Otevřete odkaz v <b>Safari</b>.', 'Dole klepněte na <b>Sdílet</b> (čtvereček se šipkou ⬆️).',
       'Zvolte <b>Přidat na plochu</b> → <b>Přidat</b>.'];
+  } else if (!/Mobi|Android/.test(ua)) {
+    kroky = ['V <b>Chrome</b> nebo <b>Edge</b> klepněte vpravo v adresním řádku na ikonu <b>Instalovat</b> (počítač se šipkou / ⊕).',
+      'Nebo menu <b>⋮</b> → <b>Uložit a sdílet</b> → <b>Instalovat stránku jako aplikaci</b> (v Edge: <b>Aplikace → Nainstalovat</b>).',
+      'Aplikace pak bude v nabídce Start a na liště jako samostatné okno.'];
   } else if (/SamsungBrowser/.test(ua)) {
     kroky = ['Dole klepněte na <b>☰ Menu</b>.', 'Zvolte <b>Přidat stránku do</b> → <b>Domovská obrazovka</b>.'];
   } else {
     kroky = ['Vpravo nahoře klepněte na <b>⋮</b>.', 'Zvolte <b>Přidat na plochu</b> nebo <b>Instalovat aplikaci</b>.'];
   }
-  box.innerHTML = '<summary>📲 Přidat na plochu telefonu</summary>' +
+  box.innerHTML = '<summary>📲 ' + (/Mobi|Android/.test(ua) ? 'Přidat na plochu telefonu' : 'Nainstalovat jako aplikaci do počítače') + '</summary>' +
     '<button type="button" class="tlacitko zlate" data-instalovat hidden>📲 Nainstalovat na plochu</button>' +
     '<ol>' + kroky.map(k => '<li>' + k + '</li>').join('') + '</ol>' +
     '<button type="button" class="tlacitko vedlejsi" data-kopirovat>Kopírovat odkaz</button>' +

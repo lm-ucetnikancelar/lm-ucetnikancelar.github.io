@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#13253d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Doklady účetní">
+  <link rel="apple-touch-icon" href="ikona-180.png">
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="styl.css">
+  <title>Doklady – přehled</title>
+  <style>
+    .karta { max-width: 900px; }
+    .filtry { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 10px 0; }
+    .filtry select, .filtry input { width: 100%; padding: 10px; border: 1px solid #d0d7de; border-radius: 8px; font: inherit; background: #fff; }
+    @media (max-width: 600px) { .filtry { grid-template-columns: 1fr; } }
+    .den { margin: 16px 0 4px; font-weight: 700; color: var(--seda); font-size: .9rem; border-bottom: 2px solid #e3d3ad; padding-bottom: 3px; }
+    .dok { display: flex; gap: 10px; align-items: baseline; padding: 9px 6px; border-bottom: 1px solid #eee; text-decoration: none; color: var(--modra); }
+    .dok:hover { background: #fbf8f1; }
+    .dok .c { font-variant-numeric: tabular-nums; color: var(--seda); min-width: 44px; }
+    .dok .n { font-weight: 600; min-width: 70px; }
+    .dok .k { flex: 1; }
+    .dok .p { color: var(--seda); font-size: .85rem; display: block; }
+    .dok .s { font-size: .8rem; color: #8a6d2f; }
+    .horni { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+<div class="karta">
+  <img class="logo" src="logo.png" alt="LM účetní kancelář">
+  <div id="bezOdkazu" hidden><h1>Chybí odkaz</h1><p>Otevřete odkaz, který vám poslal správce.</p></div>
+
+  <div id="aplikace" hidden>
+    <div class="horni">
+      <h1>Přijaté doklady</h1>
+      <div>
+        <a class="tlacitko vedlejsi male" id="slozka" target="_blank" hidden>📁 Složka na Disku</a>
+        <button class="tlacitko hlavni male" id="obnovit">↻ Obnovit</button>
+      </div>
+    </div>
+    <div class="filtry">
+      <select id="obdobi">
+        <option value="vse">Všechna období</option>
+        <option value="7">Posledních 7 dní</option>
+        <option value="mesic" selected>Tento měsíc</option>
+        <option value="minuly">Minulý měsíc</option>
+      </select>
+      <select id="kdo"><option value="">Všichni odesílatelé</option></select>
+      <input type="search" id="hledat" placeholder="Hledat (číslo, poznámka…)">
+    </div>
+    <p class="kdo" id="souhrn"></p>
+    <div id="seznam"></div>
+    <div id="zprava"></div>
+    <details class="plocha" id="plocha"></details>
+  </div>
+</div>
+
+<script src="spolecne.js"></script>
+<script>
+'use strict';
+const p = parametry('lenka-ucetni');
+const $ = id => document.getElementById(id);
+let data = null;
+
+if (!p.s || !p.u) {
+  $('bezOdkazu').hidden = false;
+} else {
+  $('aplikace').hidden = false;
+  pripojManifest('ucetni.webmanifest');
+  const odkaz = location.origin + location.pathname + '?s=' + p.s + (p.d ? '&d=' + p.d : '') + '&u=' + p.u;
+  if (!location.search && history.replaceState) history.replaceState(null, '', odkaz);
+  navodPlocha($('plocha'), odkaz, 'lenka-ucetni-plocha-skryt');
+  try { data = JSON.parse(localStorage.getItem('lenka-ucetni-data')); } catch (e) { data = null; }
+  if (data) vykresli();
+  nacti();
+  $('obnovit').onclick = nacti;
+  ['obdobi', 'kdo', 'hledat'].forEach(id => $(id).addEventListener('input', vykresli));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) nacti(); });
+}
+
+async function nacti() {
+  $('obnovit').disabled = true;
+  try {
+    data = await api(p, { akce: 'ucetni_prehled', u: p.u });
+    localStorage.setItem('lenka-ucetni-data', JSON.stringify(data));
+    $('zprava').className = ''; $('zprava').textContent = '';
+    vykresli();
+  } catch (e) {
+    $('zprava').className = 'zprava chyba'; $('zprava').textContent = e.message;
+  } finally { $('obnovit').disabled = false; }
+}
+
+function vykresli() {
+  if (!data) return;
+  if (data.slozka) { $('slozka').href = data.slozka.url; $('slozka').hidden = false; }
+  // odesílatelé do filtru
+  const vybrany = $('kdo').value;
+  const jmena = [...new Set(data.doklady.map(d => d.kdo))].sort((a, b) => a.localeCompare(b, 'cs'));
+  $('kdo').innerHTML = '<option value="">Všichni odesílatelé</option>' + jmena.map(j => '<option' + (j === vybrany ? ' selected' : '') + '>' + esc(j) + '</option>').join('');
+
+  const dnes = new Date(), f = n => String(n).padStart(2, '0');
+  const iso = d => d.getFullYear() + '-' + f(d.getMonth() + 1) + '-' + f(d.getDate());
+  const ob = $('obdobi').value;
+  let od = '', doo = '9999';
+  if (ob === '7') od = iso(new Date(dnes.getTime() - 6 * 864e5));
+  if (ob === 'mesic') od = iso(new Date(dnes.getFullYear(), dnes.getMonth(), 1));
+  if (ob === 'minuly') { od = iso(new Date(dnes.getFullYear(), dnes.getMonth() - 1, 1)); doo = iso(new Date(dnes.getFullYear(), dnes.getMonth(), 0)); }
+  const q = $('hledat').value.trim().toLowerCase();
+  const vyber = data.doklady.filter(d => d.den >= od && d.den <= doo && (!vybrany || d.kdo === vybrany) &&
+    (!q || (d.doklad + ' ' + d.nazev + ' ' + d.pozn + ' ' + d.kdo).toLowerCase().includes(q)));
+
+  $('souhrn').textContent = 'Dokladů: ' + vyber.length;
+  let html = '', den = '';
+  vyber.forEach(d => {
+    if (d.den !== den) {
+      den = d.den;
+      const [r, m, dd] = den.split('-');
+      html += '<div class="den">' + Number(dd) + '. ' + Number(m) + '. ' + r + '</div>';
+    }
+    html += '<a class="dok" target="_blank" href="' + esc(d.url) + '"><span class="c">' + esc(d.cas) + '</span>' +
+      '<span class="n">' + esc(d.doklad) + '</span><span class="k">' + esc(d.kdo) + (d.stran > 1 ? ' · ' + d.stran + ' str.' : '') +
+      (d.stav !== 'Hotovo' ? ' <span class="s">(' + esc(d.stav) + ')</span>' : '') +
+      (d.pozn ? '<span class="p">' + esc(d.pozn) + '</span>' : '') + '</span></a>';
+  });
+  $('seznam').innerHTML = html || '<p class="rada">V tomto výběru nejsou žádné doklady.</p>';
+}
+</script>
+</body>
+</html>

@@ -56,6 +56,11 @@
       <input type="url" id="novaSlozka" placeholder="Odkaz na jinou složku z Google Disku">
       <button class="tlacitko vedlejsi" id="zmenitSlozku">Změnit složku</button>
       <p class="rada">Odkaz na složku pošle majitel Disku (pravé tlačítko na složce → Sdílet → Kopírovat odkaz). Složka musí být na jeho Disku. Vy ji otevřít nemusíte, nové doklady pak půjdou tam a dosavadní zůstanou, kde jsou.</p>
+      <h2>Odkaz pro účetní</h2>
+      <p class="rada">Aplikace pro prohlížení přijatých dokladů (notebook i telefon). Nic v ní nejde měnit.</p>
+      <button class="tlacitko zlate" id="ucetniPoslat">📤 Poslat odkaz účetní</button>
+      <button class="tlacitko vedlejsi male" id="ucetniKopirovat">Kopírovat odkaz</button>
+      <button class="tlacitko vedlejsi male" id="ucetniNovy">Nový odkaz (starý přestane fungovat)</button>
       <h2>Max. velikost jednoho souboru (MB)</h2>
       <div style="display:flex;gap:8px">
         <input type="number" id="maxMb" min="1" max="200">
@@ -131,6 +136,22 @@ if (!p.s || !p.a) {
     if (await volej('sprava_slozka', { odkaz: $('novaSlozka').value }, ev.target)) { $('novaSlozka').value = ''; toast('Složka změněna'); }
   };
   $('ulozitMax').onclick = async ev => { if (await volej('sprava_max', { mb: $('maxMb').value }, ev.target)) toast('Uloženo'); };
+  $('ucetniPoslat').onclick = async () => {
+    if (!data || !data.ucetni) return;
+    const text = 'Dobrý den, zde je odkaz na přehled přijatých dokladů. Otevřete ho v počítači i v telefonu a nainstalujte si ho jako aplikaci: ' + data.ucetni;
+    if (navigator.share) { try { await navigator.share({ title: 'Přehled dokladů', text }); } catch (e) { /* zrušeno */ } }
+    else if (await kopiruj(text)) toast('Zpráva s odkazem zkopírována – vložte ji do e-mailu');
+  };
+  $('ucetniKopirovat').onclick = ev => data && kopiruj(data.ucetni, ev.target);
+  const un = $('ucetniNovy');
+  un.onclick = () => {
+    if (!un.dataset.potvrdit) {
+      un.dataset.potvrdit = '1'; un.textContent = 'Opravdu? Klepněte znovu.';
+      setTimeout(() => { delete un.dataset.potvrdit; un.textContent = 'Nový odkaz (starý přestane fungovat)'; }, 4000);
+      return;
+    }
+    volej('sprava_ucetni_novy', {}, un).then(ok => ok && toast('Nový odkaz připraven'));
+  };
 }
 
 // ---------------------------------------------------------------- zobrazení
