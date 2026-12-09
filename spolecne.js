@@ -5,6 +5,7 @@
 function parametry(klicUlozeni) {
   const q = new URLSearchParams(location.search || location.hash.replace(/^#/, '?'));
   const p = { s: q.get('s') || '', d: q.get('d') || '', k: q.get('k') || '', a: q.get('a') || '' };
+  if (q.has('prihlasit')) { localStorage.removeItem(klicUlozeni); return p; }   // nové přihlášení (jiná instalace)
   if (p.s && (p.k || p.a)) {
     localStorage.setItem(klicUlozeni, JSON.stringify(p));
     return p;
