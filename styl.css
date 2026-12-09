@@ -1,0 +1,55 @@
+/* LENKA – společný vzhled (barvy loga LM účetní kancelář) */
+:root { --modra: #13253d; --zlata: #ba9344; --pozadi: #f4f1ea; --svetla: #e9edf3; --seda: #4a5a70; }
+* { box-sizing: border-box; }
+body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; padding: 16px; background: var(--pozadi); color: var(--modra);
+       -webkit-tap-highlight-color: transparent; }
+.karta { max-width: 520px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(19,37,61,.15); border-top: 4px solid var(--zlata); }
+.logo { display: block; width: 150px; max-width: 50%; height: auto; margin: 0 auto 14px; }
+h1 { font-size: 1.3rem; margin: 0 0 4px; }
+h2 { font-size: 1.05rem; margin: 18px 0 8px; }
+.kdo { color: var(--seda); margin: 0 0 12px; }
+.tlacitko { display: block; width: 100%; padding: 14px; margin: 8px 0; border: 0; border-radius: 10px; font: inherit; font-size: 1.05rem;
+            text-align: center; cursor: pointer; text-decoration: none; }
+.hlavni { background: var(--modra); color: #fff; }
+.vedlejsi { background: var(--svetla); color: var(--modra); }
+.zlate { background: var(--zlata); color: var(--modra); font-weight: 700; }
+.odkaz { background: none; color: var(--modra); text-decoration: underline; padding: 6px; font-size: .95rem; }
+.male { display: inline-block; width: auto; padding: 8px 12px; margin: 4px 4px 0 0; font-size: .9rem; }
+.tlacitko:disabled { opacity: .5; }
+input[type=file] { display: none; }
+input[type=text], input[type=number], input[type=url], textarea { width: 100%; padding: 10px; border: 1px solid #d0d7de; border-radius: 8px; font: inherit; }
+textarea { min-height: 52px; }
+.stranky { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 4px; }
+.stranka { position: relative; border: 1px solid #d0d7de; border-radius: 8px; overflow: hidden; aspect-ratio: 3/4; background: #f6f8fa;
+           display: flex; align-items: center; justify-content: center; font-size: .8rem; color: #57606a; text-align: center; }
+.stranka img { width: 100%; height: 100%; object-fit: cover; }
+.stranka .cislo { position: absolute; left: 4px; top: 4px; background: rgba(0,0,0,.6); color: #fff; border-radius: 4px; padding: 1px 6px; }
+.stranka .stav { position: absolute; left: 4px; bottom: 4px; background: rgba(255,255,255,.92); border-radius: 4px; padding: 1px 5px; font-size: .75rem; color: var(--modra); }
+.stranka button { position: absolute; right: 2px; top: 2px; border: 0; border-radius: 50%; width: 28px; height: 28px; background: rgba(255,255,255,.9); font-size: 1rem; }
+.otazka { background: #f7f0e1; border: 1px solid #e3d3ad; border-radius: 10px; padding: 12px; margin: 12px 0; }
+.otazka p { margin: 0 0 4px; font-weight: 600; }
+.rada { font-size: .85rem; color: #57606a; margin-top: 16px; line-height: 1.4; }
+.zprava { padding: 12px; border-radius: 8px; margin: 12px 0; }
+.zprava.ok { background: #dafbe1; } .zprava.chyba { background: #ffebe9; } .zprava.info { background: #ddf4ff; }
+.varovani { background: #fff4d6; border: 1px solid var(--zlata); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; font-weight: 600; font-size: .95rem; }
+.fronta { margin: 0 0 12px; font-size: .9rem; }
+.fronta-nadpis { margin: 0 0 6px; font-weight: 600; }
+.fronta.hotovo .fronta-nadpis { background: #dafbe1; color: #1a5e2b; padding: 10px 12px; border-radius: 10px; }
+.polozka { padding: 8px 10px; border-radius: 8px; margin: 4px 0; background: var(--pozadi); }
+.polozka.ok { background: #eef6ef; color: #3d5a44; } .polozka.chyba { background: #ffebe9; }
+.plocha { margin-top: 16px; border: 1px solid #e3d3ad; border-radius: 10px; padding: 10px 12px; background: #fbf8f1; font-size: .92rem; }
+.plocha summary { font-weight: 600; cursor: pointer; }
+.plocha ol { padding-left: 20px; margin: 8px 0; line-height: 1.5; }
+.radek { border: 1px solid #e3e6ea; border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+.radek.vypnuty { opacity: .55; }
+.radek .jmeno { font-weight: 700; font-size: 1.05rem; }
+.radek .info { color: var(--seda); font-size: .85rem; margin: 2px 0 4px; }
+.dokl { font-size: .9rem; padding: 6px 0; border-bottom: 1px solid #eee; }
+.dokl a { color: var(--modra); }
+.prepinac { display: flex; align-items: center; gap: 8px; font-size: .95rem; margin-top: 6px; }
+.prepinac input { width: 22px; height: 22px; }
+.zalozky { display: flex; gap: 6px; margin: 4px 0 10px; }
+.zalozky button { flex: 1; padding: 10px; border: 0; border-radius: 8px; background: var(--svetla); color: var(--modra); font: inherit; font-weight: 600; }
+.zalozky button.aktivni { background: var(--modra); color: #fff; }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--modra); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: .95rem; z-index: 9; }
+[hidden] { display: none !important; }

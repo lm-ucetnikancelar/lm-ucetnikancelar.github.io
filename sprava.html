@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#13253d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Správa LM">
+  <link rel="apple-touch-icon" href="ikona-180.png">
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="styl.css">
+  <title>Správa LM</title>
+</head>
+<body>
+<div class="karta">
+  <img class="logo" src="logo.png" alt="LM účetní kancelář">
+
+  <!-- První přihlášení (jednou při instalaci) -->
+  <div id="prihlaseni" hidden>
+    <h1>Správa dokladů – první spuštění</h1>
+    <p class="kdo">Vyplňuje se jen jednou při instalaci.</p>
+    <label>Adresa webové aplikace (končí /exec)</label>
+    <input type="url" id="exec" placeholder="https://script.google.com/macros/s/…/exec">
+    <label style="display:block;margin-top:10px">Kód pro správu (z Apps Script, funkce nastavit)</label>
+    <input type="text" id="kod" inputmode="numeric" placeholder="např. 123456">
+    <button class="tlacitko hlavni" id="prihlasit">Přihlásit</button>
+  </div>
+
+  <!-- Správa -->
+  <div id="sprava" hidden>
+    <h1>Správa dokladů</h1>
+    <div class="zalozky">
+      <button data-zalozka="odesilatele" class="aktivni">Odesílatelé</button>
+      <button data-zalozka="doklady">Doklady</button>
+      <button data-zalozka="nastaveni">Nastavení</button>
+    </div>
+
+    <div id="z-odesilatele">
+      <div style="display:flex;gap:8px">
+        <input type="text" id="noveJmeno" placeholder="Jméno nového odesílatele">
+        <button class="tlacitko hlavni male" id="pridat" style="margin:0">Přidat</button>
+      </div>
+      <div id="seznam"></div>
+    </div>
+
+    <div id="z-doklady" hidden>
+      <p class="kdo" id="slozkaOdkaz"></p>
+      <div id="doklady"></div>
+    </div>
+
+    <div id="z-nastaveni" hidden>
+      <h2>Složka pro doklady</h2>
+      <p class="kdo" id="slozkaTed"></p>
+      <input type="url" id="novaSlozka" placeholder="Odkaz na jinou složku z Google Disku">
+      <button class="tlacitko vedlejsi" id="zmenitSlozku">Změnit složku</button>
+      <p class="rada">Na Disku: pravé tlačítko na složce → Sdílet → Kopírovat odkaz. Nové doklady pak půjdou tam, dosavadní zůstanou, kde jsou.</p>
+      <h2>Max. velikost jednoho souboru (MB)</h2>
+      <div style="display:flex;gap:8px">
+        <input type="number" id="maxMb" min="1" max="200">
+        <button class="tlacitko vedlejsi male" id="ulozitMax" style="margin:0">Uložit</button>
+      </div>
+    </div>
+
+    <div id="zprava"></div>
+    <details class="plocha" id="plocha"></details>
+  </div>
+</div>
+
+<script src="spolecne.js"></script>
+<script>
+'use strict';
+const p = parametry('lenka-sprava');
+let data = null;
+
+const $ = id => document.getElementById(id);
+function zprava(typ, text) { const z = $('zprava'); z.className = typ ? 'zprava ' + typ : ''; z.textContent = text; }
+
+async function volej(akce, extra, tlacitko) {
+  if (tlacitko) tlacitko.disabled = true;
+  zprava('', '');
+  try {
+    data = await api(p, Object.assign({ akce, a: p.a }, extra || {}));
+    localStorage.setItem('lenka-sprava-data', JSON.stringify(data));
+    vykresli();
+    return true;
+  } catch (e) {
+    zprava('chyba', e.message);
+    return false;
+  } finally { if (tlacitko) tlacitko.disabled = false; }
+}
+
+// ---------------------------------------------------------------- start
+if (!p.s || !p.a) {
+  $('prihlaseni').hidden = false;
+  $('prihlasit').onclick = async () => {
+    const exec = $('exec').value.trim().replace(/[?#].*$/, '');
+    const m = /^https:\/\/script\.google\.com\/(?:a\/macros\/([^\/]+)\/|macros\/)s\/([A-Za-z0-9_-]+)\/exec$/.exec(exec);
+    if (!m) { zprava('chyba', 'Adresa musí začínat https://script.google.com/ a končit /exec.'); return; }
+    const q = { s: m[2], d: m[1] || '' };
+    $('prihlasit').disabled = true;
+    try {
+      const v = await api(q, { akce: 'sprava_prihlasit', kod: $('kod').value, exec });
+      location.replace('sprava.html?s=' + q.s + (q.d ? '&d=' + q.d : '') + '&a=' + v.a);
+    } catch (e) { zprava('chyba', e.message); $('prihlasit').disabled = false; }
+  };
+  $('prihlaseni').insertAdjacentElement('afterend', $('zprava'));
+} else {
+  $('sprava').hidden = false;
+  pripojManifest('sprava.webmanifest');
+  const odkaz = location.origin + location.pathname + '?s=' + p.s + (p.d ? '&d=' + p.d : '') + '&a=' + p.a;
+  if (!location.search && history.replaceState) history.replaceState(null, '', odkaz);
+  navodPlocha($('plocha'), odkaz, 'lenka-sprava-plocha-skryt');
+  try { data = JSON.parse(localStorage.getItem('lenka-sprava-data')); } catch (e) { data = null; }
+  if (data) vykresli();
+  volej('sprava_prehled');
+  document.querySelectorAll('[data-zalozka]').forEach(b => b.onclick = () => {
+    document.querySelectorAll('[data-zalozka]').forEach(x => x.classList.toggle('aktivni', x === b));
+    ['odesilatele', 'doklady', 'nastaveni'].forEach(z => { $('z-' + z).hidden = z !== b.dataset.zalozka; });
+    if (b.dataset.zalozka === 'doklady') volej('sprava_prehled');
+  });
+  $('pridat').onclick = async ev => {
+    const jmeno = $('noveJmeno').value.trim();
+    if (!jmeno) { zprava('chyba', 'Napište jméno.'); return; }
+    if (await volej('sprava_pridat', { jmeno }, ev.target)) { $('noveJmeno').value = ''; toast('Přidáno. Teď odesílateli pošlete odkaz.'); }
+  };
+  $('zmenitSlozku').onclick = async ev => {
+    if (await volej('sprava_slozka', { odkaz: $('novaSlozka').value }, ev.target)) { $('novaSlozka').value = ''; toast('Složka změněna'); }
+  };
+  $('ulozitMax').onclick = async ev => { if (await volej('sprava_max', { mb: $('maxMb').value }, ev.target)) toast('Uloženo'); };
+}
+
+// ---------------------------------------------------------------- zobrazení
+function vykresli() {
+  if (!data) return;
+  const s = $('seznam');
+  s.innerHTML = data.odesilatele.length ? '' : '<p class="rada">Zatím žádní odesílatelé. Přidejte prvního nahoře.</p>';
+  data.odesilatele.forEach(o => {
+    const r = document.createElement('div'); r.className = 'radek' + (o.aktivni ? '' : ' vypnuty');
+    r.innerHTML = '<div class="jmeno">' + esc(o.jmeno) + '</div>' +
+      '<div class="info">Dokladů: ' + o.pocet + (o.posledni ? ' · naposledy ' + esc(o.posledni) : '') + (o.aktivni ? '' : ' · ZABLOKOVÁN') + '</div>' +
+      '<button class="tlacitko zlate male" data-a="sdilet">📤 Poslat odkaz</button>' +
+      '<button class="tlacitko vedlejsi male" data-a="kopirovat">Kopírovat odkaz</button>' +
+      '<button class="tlacitko vedlejsi male" data-a="vice">Více…</button>' +
+      '<div data-vice hidden>' +
+      '<label class="prepinac"><input type="checkbox" data-a="aktivni"' + (o.aktivni ? ' checked' : '') + '> Aktivní (smí posílat doklady)</label>' +
+      '<button class="tlacitko vedlejsi male" data-a="novy">Nový odkaz (starý přestane fungovat)</button>' +
+      '<button class="tlacitko vedlejsi male" data-a="prejmenovat">Přejmenovat</button>' +
+      (o.slozka ? '<a class="tlacitko odkaz male" target="_blank" href="' + esc(o.slozka) + '">Složka na Disku</a>' : '') +
+      '</div>';
+    r.querySelector('[data-a=sdilet]').onclick = async () => {
+      if (!o.odkaz) { zprava('chyba', 'Odkaz zatím není k dispozici.'); return; }
+      const text = 'Dobrý den, zde je váš odkaz pro posílání dokladů účetní. Otevřete ho v telefonu a přidejte si ho na plochu: ' + o.odkaz;
+      if (navigator.share) { try { await navigator.share({ title: 'Odesílání dokladů', text }); } catch (e) { /* zrušeno */ } }
+      else if (await kopiruj(text)) toast('Zpráva s odkazem zkopírována – vložte ji do SMS nebo e-mailu');
+    };
+    r.querySelector('[data-a=kopirovat]').onclick = ev => kopiruj(o.odkaz, ev.target);
+    r.querySelector('[data-a=vice]').onclick = () => { const v = r.querySelector('[data-vice]'); v.hidden = !v.hidden; };
+    r.querySelector('[data-a=aktivni]').onchange = ev => volej('sprava_aktivni', { k: o.k, aktivni: ev.target.checked });
+    const novy = r.querySelector('[data-a=novy]');
+    novy.onclick = () => {
+      if (!novy.dataset.potvrdit) {
+        novy.dataset.potvrdit = '1'; novy.textContent = 'Opravdu? Klepněte znovu.';
+        setTimeout(() => { delete novy.dataset.potvrdit; novy.textContent = 'Nový odkaz (starý přestane fungovat)'; }, 4000);
+        return;
+      }
+      volej('sprava_novy_odkaz', { k: o.k }, novy).then(ok => ok && toast('Nový odkaz připraven – pošlete ho odesílateli'));
+    };
+    r.querySelector('[data-a=prejmenovat]').onclick = ev => {
+      const v = r.querySelector('[data-vice]');
+      if (v.querySelector('input[type=text]')) return;
+      const box = document.createElement('div'); box.style.cssText = 'display:flex;gap:8px;margin-top:6px';
+      box.innerHTML = '<input type="text" value="' + esc(o.jmeno) + '"><button class="tlacitko hlavni male" style="margin:0">Uložit</button>';
+      box.querySelector('button').onclick = e2 => volej('sprava_prejmenovat', { k: o.k, jmeno: box.querySelector('input').value }, e2.target);
+      v.append(box);
+    };
+    s.append(r);
+  });
+
+  $('slozkaOdkaz').innerHTML = data.slozka ? '📁 <a target="_blank" href="' + esc(data.slozka.url) + '">Otevřít složku „' + esc(data.slozka.nazev) + '“</a>' : '';
+  $('slozkaTed').innerHTML = data.slozka ? 'Teď: <a target="_blank" href="' + esc(data.slozka.url) + '">' + esc(data.slozka.nazev) + '</a>' : '⚠️ Složka není dostupná, zvolte ji.';
+  if (document.activeElement !== $('maxMb')) $('maxMb').value = data.maxMb;
+  $('doklady').innerHTML = data.doklady.length ? data.doklady.map(d =>
+    '<div class="dokl">' + esc(d.cas) + ' · <b>' + esc(d.kdo) + '</b> · ' +
+    (d.url ? '<a target="_blank" href="' + esc(d.url) + '">' + esc(d.nazev) + '</a>' : esc(d.nazev)) +
+    (d.stran > 1 ? ' (' + d.stran + ' str.)' : '') + (d.stav !== 'Hotovo' ? ' · <i>' + esc(d.stav) + '</i>' : '') + '</div>').join('')
+    : '<p class="rada">Zatím žádné doklady.</p>';
+}
+</script>
+</body>
+</html>
