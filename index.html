@@ -40,9 +40,10 @@
       <h2 id="nadpis">Doklad</h2>
       <div class="stranky" id="stranky"></div>
       <div class="otazka">
-        <p>Odeslat doklad, nebo pokračovat další stránkou tohoto dokladu?</p>
-        <button class="tlacitko zlate" id="odeslat">✅ Odeslat doklad (je kompletní)</button>
-        <label class="tlacitko vedlejsi" for="foto">📷 Pokračovat další stránkou TOHOTO dokladu</label>
+        <p>Je doklad kompletní?</p>
+        <label class="tlacitko zlate" for="foto" id="odeslatDalsi">✅ Odeslat a vyfotit další doklad</label>
+        <button class="tlacitko hlavni" id="odeslat">✅ Odeslat a ukončit</button>
+        <label class="tlacitko vedlejsi" for="foto">📷 Ještě další stránka TOHOTO dokladu</label>
         <label class="tlacitko odkaz" for="soubory">nebo přidat stránku tohoto dokladu z galerie</label>
       </div>
       <textarea id="poznamka" placeholder="Poznámka k dokladu (nepovinné)"></textarea>
@@ -121,6 +122,8 @@ if (!p.s || !p.k) {
   document.getElementById('foto').addEventListener('change', pridej);
   document.getElementById('soubory').addEventListener('change', pridej);
   document.getElementById('odeslat').addEventListener('click', odesli);
+  // Odeslat a rovnou otevřít fotoaparát pro další doklad (label otevře fotoaparát sám)
+  document.getElementById('odeslatDalsi').addEventListener('click', odesli);
   document.getElementById('zahodit').addEventListener('click', zahodit);
   addEventListener('beforeunload', e => { if (cekajici()) { e.preventDefault(); e.returnValue = ''; } });
   addEventListener('online', () => { vsechnyStranky().forEach(s => { if (s.stav === 'chyba' && !s.trvala) { s.stav = 'ceka'; s.pokus = 0; } }); pumpa(); });
@@ -358,6 +361,7 @@ function vykresliHned() {
     : zbyva ? 'Odesílá se… zbývá ' + zbyva
     : overeno === null ? 'Ověřuji u účetní, že je vše uloženo…'
     : overeno === -2 ? '⚠️ Některý doklad u účetní chybí – zkuste ho poslat znovu.'
+    : (koncept && koncept.stranky.length) ? '✅ Odeslané doklady jsou uložené (' + doklady.length + '). Rozpracovaný doklad dokončete níže.'
     : overeno === -1 ? '✅ Vše odesláno (uložení potvrzeno u každého dokladu). Aplikaci můžete zavřít.'
     : '✅ Vše odesláno a ověřeno (' + overeno + '). Aplikaci můžete zavřít.';
   f.append(h);
