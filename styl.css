@@ -63,3 +63,9 @@ textarea { min-height: 52px; }
 .pozn-radek textarea { flex: 1; min-height: 48px; }
 .pozn-radek .tlacitko { width: auto; margin: 0; padding: 10px 12px; font-size: .95rem; white-space: nowrap; }
 [hidden] { display: none !important; }
+/* Telefon: přes celou obrazovku, bez rámečku kolem karty */
+@media (max-width: 600px) {
+  body { padding: 0; background: #fff; }
+  .karta { border-radius: 0; box-shadow: none; min-height: 100vh; min-height: 100dvh;
+           padding: calc(14px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+}
