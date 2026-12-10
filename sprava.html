@@ -151,8 +151,7 @@ if (!p.s || !p.a) {
   $('ucetniPoslat').onclick = async () => {
     if (!data || !data.ucetni) return;
     const text = 'Dobrý den, zde je odkaz na přehled přijatých dokladů. Otevřete ho v počítači i v telefonu a nainstalujte si ho jako aplikaci: ' + data.ucetni;
-    if (navigator.share) { try { await navigator.share({ title: 'Přehled dokladů', text }); } catch (e) { /* zrušeno */ } }
-    else if (await kopiruj(text)) toast('Zpráva s odkazem zkopírována – vložte ji do e-mailu');
+    await posli(text, 'Přehled dokladů', '');
   };
   $('ucetniKopirovat').onclick = ev => data && kopiruj(data.ucetni, ev.target);
   const un = $('ucetniNovy');
@@ -164,6 +163,16 @@ if (!p.s || !p.a) {
     }
     volej('sprava_ucetni_novy', {}, un).then(ok => ok && toast('Nový odkaz připraven'));
   };
+}
+
+// Telefon: nabídka sdílení (SMS, WhatsApp…). Počítač: Gmail s připravenou zprávou + text ve schránce.
+async function posli(text, predmet, email) {
+  const telefon = window.matchMedia('(pointer: coarse)').matches;
+  if (telefon && navigator.share) { try { await navigator.share({ title: predmet, text }); } catch (e) { /* zrušeno */ } return; }
+  await kopiruj(text);
+  window.open('https://mail.google.com/mail/?view=cm&fs=1' + (email ? '&to=' + encodeURIComponent(email) : '') +
+    '&su=' + encodeURIComponent(predmet) + '&body=' + encodeURIComponent(text), '_blank');
+  toast('Otevřel se Gmail se zprávou. Text je i ve schránce (Ctrl+V do SMS/WhatsApp).');
 }
 
 // ---------------------------------------------------------------- zobrazení
@@ -190,8 +199,7 @@ function vykresli() {
     r.querySelector('[data-a=sdilet]').onclick = async () => {
       if (!o.odkaz) { zprava('chyba', 'Odkaz zatím není k dispozici.'); return; }
       const text = 'Dobrý den, zde je váš odkaz pro posílání dokladů účetní. Otevřete ho v telefonu a přidejte si ho na plochu: ' + o.odkaz;
-      if (navigator.share) { try { await navigator.share({ title: 'Odesílání dokladů', text }); } catch (e) { /* zrušeno */ } }
-      else if (await kopiruj(text)) toast('Zpráva s odkazem zkopírována – vložte ji do SMS nebo e-mailu');
+      await posli(text, 'Odesílání dokladů', o.email || '');
     };
     r.querySelector('[data-a=kopirovat]').onclick = ev => kopiruj(o.odkaz, ev.target);
     r.querySelector('[data-a=vice]').onclick = () => { const v = r.querySelector('[data-vice]'); v.hidden = !v.hidden; };
