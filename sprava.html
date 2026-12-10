@@ -37,8 +37,9 @@
     </div>
 
     <div id="z-odesilatele">
-      <div style="display:flex;gap:8px">
-        <input type="text" id="noveJmeno" placeholder="Jméno nového odesílatele">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input type="text" id="noveJmeno" placeholder="Jméno nového odesílatele" style="flex:2;min-width:180px">
+        <input type="text" id="novyEmail" inputmode="email" placeholder="E-mail (pro oznámení)" style="flex:2;min-width:180px">
         <button class="tlacitko hlavni male" id="pridat" style="margin:0">Přidat</button>
       </div>
       <div id="seznam"></div>
@@ -56,8 +57,14 @@
       <input type="url" id="novaSlozka" placeholder="Odkaz na jinou složku z Google Disku">
       <button class="tlacitko vedlejsi" id="zmenitSlozku">Změnit složku</button>
       <p class="rada">Odkaz na složku pošle majitel Disku (pravé tlačítko na složce → Sdílet → Kopírovat odkaz). Složka musí být na jeho Disku. Vy ji otevřít nemusíte, nové doklady pak půjdou tam a dosavadní zůstanou, kde jsou.</p>
+      <h2>Rozpoznávání dokladů (AI Gemini)</h2>
+      <p class="kdo" id="aiStav"></p>
+      <input type="text" id="aiKlic" placeholder="Klíč Gemini API (AIza…)" autocomplete="off">
+      <button class="tlacitko vedlejsi" id="aiUlozit">Uložit klíč a zapnout</button>
+      <button class="tlacitko vedlejsi male" id="aiZnovu" hidden>Zkusit znovu doklady s chybou</button>
+      <p class="rada">Klíč zdarma: <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> → přihlásit se Google účtem → <b>Create API key</b> → zkopírovat. Bezplatná úroveň má denní limit; co se nestihne, zpracuje se automaticky další den.</p>
       <h2>Odkaz pro účetní</h2>
-      <p class="rada">Aplikace pro prohlížení přijatých dokladů (notebook i telefon). Nic v ní nejde měnit.</p>
+      <p class="rada">Aplikace pro účetní (notebook i telefon): přehled dokladů, kontrola hotovosti, oprava údajů, měsíční součty.</p>
       <button class="tlacitko zlate" id="ucetniPoslat">📤 Poslat odkaz účetní</button>
       <button class="tlacitko vedlejsi male" id="ucetniKopirovat">Kopírovat odkaz</button>
       <button class="tlacitko vedlejsi male" id="ucetniNovy">Nový odkaz (starý přestane fungovat)</button>
@@ -130,11 +137,16 @@ if (!p.s || !p.a) {
   $('pridat').onclick = async ev => {
     const jmeno = $('noveJmeno').value.trim();
     if (!jmeno) { zprava('chyba', 'Napište jméno.'); return; }
-    if (await volej('sprava_pridat', { jmeno }, ev.target)) { $('noveJmeno').value = ''; toast('Přidáno. Teď odesílateli pošlete odkaz.'); }
+    if (await volej('sprava_pridat', { jmeno, email: $('novyEmail').value.trim() }, ev.target)) { $('noveJmeno').value = ''; $('novyEmail').value = ''; toast('Přidáno. Teď odesílateli pošlete odkaz.'); }
   };
   $('zmenitSlozku').onclick = async ev => {
     if (await volej('sprava_slozka', { odkaz: $('novaSlozka').value }, ev.target)) { $('novaSlozka').value = ''; toast('Složka změněna'); }
   };
+  $('aiUlozit').onclick = async ev => {
+    if (!$('aiKlic').value.trim()) { zprava('chyba', 'Vložte klíč.'); return; }
+    if (await volej('sprava_ai_klic', { klic: $('aiKlic').value.trim() }, ev.target)) { $('aiKlic').value = ''; toast('Klíč funguje, zpracování zapnuto'); }
+  };
+  $('aiZnovu').onclick = ev => volej('sprava_ai_znovu', {}, ev.target).then(ok => ok && toast('Zařazeno znovu ke zpracování'));
   $('ulozitMax').onclick = async ev => { if (await volej('sprava_max', { mb: $('maxMb').value }, ev.target)) toast('Uloženo'); };
   $('ucetniPoslat').onclick = async () => {
     if (!data || !data.ucetni) return;
@@ -162,7 +174,8 @@ function vykresli() {
   data.odesilatele.forEach(o => {
     const r = document.createElement('div'); r.className = 'radek' + (o.aktivni ? '' : ' vypnuty');
     r.innerHTML = '<div class="jmeno">' + esc(o.jmeno) + '</div>' +
-      '<div class="info">Dokladů: ' + o.pocet + (o.posledni ? ' · naposledy ' + esc(o.posledni) : '') + (o.aktivni ? '' : ' · ZABLOKOVÁN') + '</div>' +
+      '<div class="info">Dokladů: ' + o.pocet + (o.posledni ? ' · naposledy ' + esc(o.posledni) : '') + (o.aktivni ? '' : ' · ZABLOKOVÁN') +
+        (o.email ? ' · ✉️ ' + esc(o.email) : ' · ⚠️ bez e-mailu') + '</div>' +
       '<button class="tlacitko zlate male" data-a="sdilet">📤 Poslat odkaz</button>' +
       '<button class="tlacitko vedlejsi male" data-a="kopirovat">Kopírovat odkaz</button>' +
       '<button class="tlacitko vedlejsi male" data-a="vice">Více…</button>' +
@@ -170,6 +183,8 @@ function vykresli() {
       '<label class="prepinac"><input type="checkbox" data-a="aktivni"' + (o.aktivni ? ' checked' : '') + '> Aktivní (smí posílat doklady)</label>' +
       '<button class="tlacitko vedlejsi male" data-a="novy">Nový odkaz (starý přestane fungovat)</button>' +
       '<button class="tlacitko vedlejsi male" data-a="prejmenovat">Přejmenovat</button>' +
+      '<div style="display:flex;gap:8px;margin-top:6px"><input type="text" inputmode="email" data-a="email" placeholder="E-mail pro oznámení o kontrole" value="' + esc(o.email || '') + '">' +
+      '<button class="tlacitko hlavni male" data-a="ulozitEmail" style="margin:0">Uložit</button></div>' +
       (o.slozka ? '<a class="tlacitko odkaz male" target="_blank" href="' + esc(o.slozka) + '">Složka na Disku</a>' : '') +
       '</div>';
     r.querySelector('[data-a=sdilet]').onclick = async () => {
@@ -190,6 +205,8 @@ function vykresli() {
       }
       volej('sprava_novy_odkaz', { k: o.k }, novy).then(ok => ok && toast('Nový odkaz připraven – pošlete ho odesílateli'));
     };
+    r.querySelector('[data-a=ulozitEmail]').onclick = ev => volej('sprava_email', { k: o.k, email: r.querySelector('[data-a=email]').value }, ev.target)
+      .then(ok => ok && toast('E-mail uložen'));
     r.querySelector('[data-a=prejmenovat]').onclick = ev => {
       const v = r.querySelector('[data-vice]');
       if (v.querySelector('input[type=text]')) return;
@@ -204,6 +221,13 @@ function vykresli() {
   $('slozkaOdkaz').innerHTML = data.slozka ? '📁 <a target="_blank" href="' + esc(data.slozka.url) + '">Otevřít složku „' + esc(data.slozka.nazev) + '“</a>' : '';
   $('slozkaTed').innerHTML = data.slozka ? 'Teď: <a target="_blank" href="' + esc(data.slozka.url) + '">' + esc(data.slozka.nazev) + '</a>' : '⚠️ Složka není dostupná, zvolte ji.';
   if (document.activeElement !== $('maxMb')) $('maxMb').value = data.maxMb;
+  const ai = data.ai;
+  if (ai) {
+    $('aiStav').innerHTML = ai.klic ? '✅ Zapnuto (' + esc(ai.model) + '). Zpracováno: ' + ai.hotovo + ', čeká: ' + ai.ceka + ', s chybou: ' + ai.chyby +
+      (ai.posledniChyba ? '<br><small>Poslední problém: ' + esc(ai.posledniChyba) + '</small>' : '') : '⚠️ Vypnuto – vložte klíč.';
+    $('aiUlozit').textContent = ai.klic ? 'Změnit klíč' : 'Uložit klíč a zapnout';
+    $('aiZnovu').hidden = !ai.chyby;
+  }
   $('doklady').innerHTML = data.doklady.length ? data.doklady.map(d =>
     '<div class="dokl">' + esc(d.cas) + ' · <b>' + esc(d.kdo) + '</b> · ' +
     (d.url ? '<a target="_blank" href="' + esc(d.url) + '">' + esc(d.nazev) + '</a>' : esc(d.nazev)) +
