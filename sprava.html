@@ -101,6 +101,8 @@ async function volej(akce, extra, tlacitko) {
     return true;
   } catch (e) {
     zprava('chyba', e.message);
+    $('zprava').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    toast('Chyba: ' + e.message);
     return false;
   } finally { if (tlacitko) tlacitko.disabled = false; }
 }
