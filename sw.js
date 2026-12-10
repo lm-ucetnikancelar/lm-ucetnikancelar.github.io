@@ -1,7 +1,7 @@
 /* LENKA – rychlé spuštění a práce bez signálu.
  * Stránky (HTML) se berou vždy čerstvé ze sítě, z paměti jen bez signálu.
  * Ostatní soubory z paměti, na pozadí se obnoví. Ochrana proti HTTP cache GitHubu (cache: 'no-cache'). */
-const CACHE = 'lenka-v4';
+const CACHE = 'lenka-v5';
 const SOUBORY = ['./', 'index.html', 'sprava.html', 'ucetni.html', 'styl.css', 'spolecne.js', 'logo.png', 'ikona-192.png', 'ikona-512.png', 'ikona-180.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)

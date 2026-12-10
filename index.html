@@ -22,8 +22,7 @@
   </div>
 
   <div id="aplikace" hidden>
-    <h1>Odeslání dokladu</h1>
-    <p class="kdo">Odesílatel: <strong id="jmeno">…</strong></p>
+    <h1 class="hlavicka">Odeslání dokladu · <span id="jmeno">…</span></h1>
 
     <div id="nezavirat" class="varovani" hidden>⚠️ Nezavírejte aplikaci, dokud se vše neodešle. Mezitím můžete fotit další doklady.</div>
     <div id="fronta" class="fronta" hidden></div>
@@ -37,17 +36,16 @@
     </div>
 
     <div id="rozpracovano" hidden>
-      <h2 id="nadpis">Doklad</h2>
       <div class="stranky" id="stranky"></div>
-      <div class="otazka">
-        <p>Je doklad kompletní?</p>
-        <label class="tlacitko zlate" for="foto" id="odeslatDalsi">✅ Odeslat a vyfotit další doklad</label>
-        <button class="tlacitko hlavni" id="odeslat">✅ Odeslat a ukončit</button>
-        <label class="tlacitko vedlejsi" for="foto">📷 Ještě další stránka TOHOTO dokladu</label>
-        <label class="tlacitko odkaz" for="soubory">nebo přidat stránku tohoto dokladu z galerie</label>
+      <!-- Barvy: modrá = stejný doklad, zelená = odeslat a pokračovat, oranžová = odeslat a skončit -->
+      <label class="tlacitko velke b-stranka" for="foto">📷 Další stránka TOHOTO dokladu</label>
+      <label class="tlacitko velke b-dalsi" for="foto" id="odeslatDalsi">✅ Odeslat a vyfotit další doklad</label>
+      <button class="tlacitko velke b-konec" id="odeslat">🏁 Odeslat a ukončit</button>
+      <label class="tlacitko odkaz" for="soubory">přidat stránku tohoto dokladu z galerie</label>
+      <div class="pozn-radek">
+        <textarea id="poznamka" placeholder="Poznámka (nepovinné)"></textarea>
+        <button class="tlacitko vedlejsi" id="zahodit">✕ Zrušit doklad</button>
       </div>
-      <textarea id="poznamka" placeholder="Poznámka k dokladu (nepovinné)"></textarea>
-      <button class="tlacitko odkaz" id="zahodit">Zrušit tento doklad</button>
     </div>
 
     <div id="zprava"></div>
@@ -171,11 +169,11 @@ function odesli() {
 function zahodit() {
   const b = document.getElementById('zahodit');
   if (koncept && koncept.stranky.length > 1 && !b.dataset.potvrdit) {
-    b.dataset.potvrdit = '1'; b.textContent = 'Opravdu zrušit celý doklad? Klepněte znovu.';
-    setTimeout(() => { delete b.dataset.potvrdit; b.textContent = 'Zrušit tento doklad'; }, 4000);
+    b.dataset.potvrdit = '1'; b.textContent = 'Opravdu? Klepněte znovu';
+    setTimeout(() => { delete b.dataset.potvrdit; b.textContent = '✕ Zrušit doklad'; }, 4000);
     return;
   }
-  delete b.dataset.potvrdit; b.textContent = 'Zrušit tento doklad';
+  delete b.dataset.potvrdit; b.textContent = '✕ Zrušit doklad';
   if (koncept) {
     const ids = koncept.stranky.map(s => s.fileId).filter(Boolean);
     if (ids.length) api(p, { akce: 'zrus', k: p.k, stranky: ids }).catch(() => {});
@@ -330,7 +328,6 @@ function vykresliHned() {
   const n = koncept ? koncept.stranky.length : 0;
   document.getElementById('zacatek').hidden = n > 0;
   document.getElementById('rozpracovano').hidden = n === 0;
-  document.getElementById('nadpis').textContent = 'Doklad – ' + slovoStran(n);
   const box = document.getElementById('stranky');
   box.innerHTML = '';
   (koncept ? koncept.stranky : []).forEach((s, i) => {
