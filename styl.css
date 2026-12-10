@@ -58,6 +58,7 @@ textarea { min-height: 52px; }
 .b-stranka { background: #1f5fae; color: #fff; }
 .b-dalsi { background: #1f7a3a; color: #fff; }
 .b-konec { background: #c76a12; color: #fff; }
+.galerie { margin: 26px 0; }
 .pozn-radek { display: flex; gap: 8px; align-items: stretch; margin-top: 8px; }
 .pozn-radek textarea { flex: 1; min-height: 48px; }
 .pozn-radek .tlacitko { width: auto; margin: 0; padding: 10px 12px; font-size: .95rem; white-space: nowrap; }
