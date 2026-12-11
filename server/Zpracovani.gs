@@ -1,0 +1,887 @@
+/**
+ * LENKA – Zpracovani.gs
+ * ----------------------------------------------------------------------------
+ * Zpracování přijatých dokladů na serveru (v telefonu se nic nezpracovává):
+ *   1. Rozpoznání dokladu umělou inteligencí Gemini (bezplatná úroveň, klíč z aistudio.google.com).
+ *   2. Upravená kopie: oříznutí na samotný doklad a otočení na výšku (PDF), originál ve složce „originály“.
+ *   3. List Doklady (jeden řádek = jeden doklad, částky vč. DPH), barevné upozornění na problémy,
+ *      list Položky, list Měsíce (součty) a kontrola duplicit.
+ *   4. Hotovostní doklady: účetní označí „Zkontrolováno“ → odesílatel dostane e-mail, že může proplatit
+ *      (s historií dříve potvrzených dokladů). Každé odeslání se zapíše do listu Oznámení.
+ *
+ * Spouští se samo (časovače založí uložení klíče ve Správě):
+ *   zpracovatDoklady  – po přijetí dokladu a každých 15 minut (dožene i doklady odložené kvůli limitům)
+ *   odeslatOznameni   – denně kolem 15:00 (účetní může poslat i hned tlačítkem)
+ */
+
+const LIST_DOKLADY = 'Doklady';
+const LIST_POLOZKY = 'Položky';
+const LIST_MESICE = 'Měsíce';
+const LIST_OZNAMENI = 'Oznámení';
+
+// Sloupce listu Doklady
+const DK = {
+  DOKLAD: 1, PRIJATO: 2, KDO: 3, DRUH: 4, DATUM: 5, SPLATNOST: 6, DODAVATEL: 7, ICO: 8, CISLO: 9, VS: 10,
+  POPIS: 11, CASTKA: 12, MENA: 13, UHRADA: 14, CITELNOST: 15, UPOZORNENI: 16, KONTROLA: 17, KONTROLA_DNE: 18,
+  OZNAMENO: 19, SOUBOR: 20, ORIGINAL: 21, POZN_ODES: 22, POZN_UCETNI: 23, STAV: 24, POKUSY: 25, ZAVAZNOST: 26,
+};
+const DK_HLAVICKA = ['Doklad', 'Přijato', 'Odesílatel', 'Druh', 'Datum dokladu', 'Splatnost', 'Dodavatel', 'IČO',
+  'Číslo dokladu', 'Var. symbol', 'Popis', 'Částka vč. DPH', 'Měna', 'Úhrada', 'Čitelnost', 'Upozornění', 'Kontrola',
+  'Zkontrolováno dne', 'Oznámeno odesílateli', 'Soubor (upravený)', 'Originál', 'Poznámka odesílatele',
+  'Poznámka účetní', 'Stav zpracování', 'Pokusy', 'Závažnost'];
+const DRUHY = { hotovost: 'Hotovost', faktura: 'Faktura', predpis: 'Předpis', jine: 'Jiné' };
+const UHRADY = { hotove: 'Hotově', kartou: 'Kartou', prevodem: 'Převodem', neuvedeno: '' };
+const CITELNOST = { dobra: 'Dobrá', zhorsena: 'Zhoršená', spatna: 'Špatná' };
+
+// Flash-Lite: bezplatně 15 dotazů/min a 500/den (Flash jen 5/min a 20/den). Jeden doklad = jeden dotaz.
+const AI_MODEL_VYCHOZI = 'gemini-3.5-flash-lite';
+const AI_PAUZA_MS = 4500;   // mezi doklady, aby se nepřekročilo 15 dotazů za minutu
+const ZPRACOVANI_MAX_POKUSU = 3;
+
+// ============================================================================
+// HLAVNÍ BĚH – zpracování čekajících dokladů
+// ============================================================================
+async function zpracovatDoklady() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'zpracovatDoklady' && t.getTriggerSource() === ScriptApp.TriggerSource.CLOCK)
+    .forEach(t => { if (!jePravidelny_(t)) ScriptApp.deleteTrigger(t); });
+  // Zámek jen pro zpracování (ne LockService – ten by na minuty zablokoval příjem nových dokladů)
+  const cache = CacheService.getScriptCache();
+  if (cache.get('zpracovani_bezi')) return;   // už běží jiný běh
+  cache.put('zpracovani_bezi', '1', 330);
+  try {
+    const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+    const dk = pripravListDoklady_(ss);
+    try { nactiZDisku_(); } catch (e) { /* ručně vložené soubory se zkusí příště */ }
+    prevezmiZPrijmu_(ss, dk);
+    const klic = prop_('GEMINI_KLIC', true);
+    if (!klic) { prepocitejMesice_(ss); return; }
+
+    const zacatek = Date.now();
+    const posledni = dk.getLastRow();
+    if (posledni < 2) return;
+    const data = dk.getRange(2, 1, posledni - 1, DK_HLAVICKA.length).getValues();
+    let zmena = false, zpracovanoTed = 0, opakovano = false;
+    for (let i = 0; i < data.length; i++) {
+      const stav = String(data[i][DK.STAV - 1]);
+      if (stav !== 'Čeká' && stav.indexOf('Opakuje se') !== 0) continue;
+      if (Date.now() - zacatek > 4 * 60 * 1000) break;   // limit běhu skriptu je 6 min
+      const radek = i + 2;
+      try {
+        if (zpracovanoTed++) Utilities.sleep(AI_PAUZA_MS);
+        await zpracujDoklad_(ss, dk, radek, data, klic);
+        if (!zmena) PropertiesService.getScriptProperties().deleteProperty('AI_POSLEDNI_CHYBA');   // funguje → stará chyba pryč
+        zmena = true;
+      } catch (err) {
+        const zprava = String(err && err.message || err).slice(0, 150);
+        if (err && err.limit && !opakovano && Date.now() - zacatek < 3 * 60 * 1000) {   // minutový limit: chvíli počkat a zkusit znovu
+          opakovano = true; Utilities.sleep(30 * 1000); i--; continue;
+        }
+        if (err && err.limit) {   // limit bezplatné úrovně: nic nepočítat jako chybu, zkusí se později
+          PropertiesService.getScriptProperties().setProperty('AI_POSLEDNI_CHYBA', Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'd. M. H:mm') + ' ' + zprava);
+          break;
+        }
+        const pokusy = (Number(data[i][DK.POKUSY - 1]) || 0) + 1;
+        dk.getRange(radek, DK.POKUSY).setValue(pokusy);
+        PropertiesService.getScriptProperties().setProperty('AI_POSLEDNI_CHYBA', Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'd. M. H:mm') + ' ' + data[i][0] + ': ' + zprava);
+        if (pokusy >= ZPRACOVANI_MAX_POKUSU) {
+          dk.getRange(radek, DK.STAV).setValue('Chyba: ' + zprava);
+          dk.getRange(radek, DK.UPOZORNENI).setValue('Nezpracováno automaticky – zkontrolujte ručně');
+          dk.getRange(radek, DK.ZAVAZNOST).setValue(2);
+          zmena = true;
+        } else {
+          dk.getRange(radek, DK.STAV).setValue('Opakuje se (' + zprava + ')');
+        }
+      }
+    }
+    if (zmena) prepocitejMesice_(ss);
+  } finally {
+    cache.remove('zpracovani_bezi');
+  }
+}
+
+/**
+ * Spustit JEDNOU z editoru po nahrání tohoto souboru: povolí oprávnění (e-maily, časovače),
+ * založí listy Doklady, Položky, Oznámení a Měsíce. Klíč Gemini se pak vkládá ve Správě.
+ */
+function povolitZpracovani() {
+  const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+  pripravListDoklady_(ss); pripravListPolozky_(ss); pripravListOznameni_(ss); prepocitejMesice_(ss);
+  Logger.log('E-mailů dnes ještě lze poslat: ' + MailApp.getRemainingDailyQuota());
+  const klic = prop_('GEMINI_KLIC', true);
+  if (klic) {
+    const chyba = testKlice_(klic);
+    Logger.log(chyba ? 'KLÍČ GEMINI NEFUNGUJE: ' + chyba : 'Klíč Gemini funguje.');
+    zalozCasovace_(); Logger.log('Časovače běží.');
+  }
+  else Logger.log('Hotovo. Teď vložte klíč Gemini ve Správě → Nastavení.');
+}
+
+function jePravidelny_(t) {
+  return PropertiesService.getScriptProperties().getProperty('TRIGGER_ZPRAC') === t.getUniqueId();
+}
+
+/** Brzké zpracování po přijetí dokladu (volá Prijem.gs). */
+function naplanujZpracovani_() {
+  if (!prop_('GEMINI_KLIC', true)) return;
+  const jednorazove = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'zpracovatDoklady' && !jePravidelny_(t));
+  if (jednorazove.length) return;
+  ScriptApp.newTrigger('zpracovatDoklady').timeBased().after(60 * 1000).create();
+}
+
+/** Založí pravidelné časovače (volá se při uložení klíče ve Správě). */
+function zalozCasovace_() {
+  const props = PropertiesService.getScriptProperties();
+  const vsechny = ScriptApp.getProjectTriggers();
+  const ma = (fn, klic) => vsechny.some(t => t.getHandlerFunction() === fn && props.getProperty(klic) === t.getUniqueId());
+  if (!ma('zpracovatDoklady', 'TRIGGER_ZPRAC')) {
+    const t = ScriptApp.newTrigger('zpracovatDoklady').timeBased().everyMinutes(15).create();
+    props.setProperty('TRIGGER_ZPRAC', t.getUniqueId());
+  }
+  if (!ma('odeslatOznameni', 'TRIGGER_OZNAM')) {
+    const t = ScriptApp.newTrigger('odeslatOznameni').timeBased().everyDays(1).atHour(15).create();
+    props.setProperty('TRIGGER_OZNAM', t.getUniqueId());
+  }
+}
+
+/** Nové doklady z listu Příjem → list Doklady (stav Čeká). */
+function prevezmiZPrijmu_(ss, dk) {
+  const pr = ss.getSheetByName(LIST_PRIJEM);
+  if (!pr || pr.getLastRow() < 2) return;
+  const mam = new Set(dk.getLastRow() > 1 ? dk.getRange(2, DK.DOKLAD, dk.getLastRow() - 1, 1).getValues().map(r => String(r[0])) : []);
+  const od = Math.max(2, pr.getLastRow() - 999);
+  const nove = [];
+  pr.getRange(od, 1, pr.getLastRow() - od + 1, PR_HLAVICKA.length).getValues().forEach(r => {
+    const doklad = String(r[PR.DOKLAD - 1]);
+    const stav = String(r[PR.STAV - 1]);
+    if (!/^D\d+$/.test(doklad) || mam.has(doklad)) return;
+    if (stav.indexOf('Spojuje se') === 0) return;   // počká na spojení stránek
+    const radek = new Array(DK_HLAVICKA.length).fill('');
+    radek[DK.DOKLAD - 1] = doklad;
+    radek[DK.PRIJATO - 1] = r[PR.CAS - 1];
+    radek[DK.KDO - 1] = r[PR.KDO - 1];
+    radek[DK.ORIGINAL - 1] = r[PR.SOUBOR - 1];
+    radek[DK.SOUBOR - 1] = r[PR.SOUBOR - 1];
+    radek[DK.POZN_ODES - 1] = r[PR.POZN - 1];
+    radek[DK.STAV - 1] = 'Čeká';
+    radek[DK.POKUSY - 1] = 0;
+    radek[DK.ZAVAZNOST - 1] = 0;
+    if (stav.indexOf('Nespojeno') === 0) radek[DK.UPOZORNENI - 1] = 'Stránky nebyly spojeny, zpracována jen první';
+    nove.push(radek);
+  });
+  if (nove.length) dk.getRange(dk.getLastRow() + 1, 1, nove.length, DK_HLAVICKA.length).setValues(nove);
+}
+
+// ============================================================================
+// ZPRACOVÁNÍ JEDNOHO DOKLADU
+// ============================================================================
+async function zpracujDoklad_(ss, dk, radek, data, klic) {
+  const r = data[radek - 2];
+  const id = idZOdkazu_(r[DK.ORIGINAL - 1]);
+  if (!id) throw new Error('Chybí odkaz na soubor');
+  const f = DriveApp.getFileById(id);
+  const typ = f.getMimeType();
+
+  // Vstup pro AI i pro upravenou kopii: PDF tak, jak je, obrázek jako JPEG (s orientací z fotoaparátu)
+  let vstup;
+  if (typ === 'application/pdf') {
+    vstup = { typ: 'application/pdf', bajty: f.getBlob().getBytes() };
+  } else {
+    let bajty;
+    try { bajty = nahledJpeg_(id); } catch (e) {
+      if (typ !== 'image/jpeg' && typ !== 'image/png') throw e;   // HEIC apod. bez náhledu: zkusí se později
+      bajty = f.getBlob().getBytes();
+    }
+    vstup = { typ: 'image/jpeg', bajty };
+  }
+
+  const v = rozpoznejDoklad_(vstup, klic);
+  const kontroly = kontrolaDokladu_(v, data, radek - 2);
+  const prev = String(r[DK.UPOZORNENI - 1] || '');
+  if (prev && prev.indexOf('Nezpracováno') !== 0) kontroly.texty.unshift(prev);
+
+  // Upravená kopie (oříznutí + otočení). Když se nic nemění, zůstane originál.
+  let upraveny = r[DK.ORIGINAL - 1];
+  try {
+    const pdf = await upravenePdf_(vstup, v.stranky || []);
+    if (pdf) {
+      const slozka = f.getParents().next();
+      const zaklad = f.getName().replace(/\.[a-z0-9]+$/i, '');
+      const nova = slozka.createFile(Utilities.newBlob(pdf, 'application/pdf', zaklad + '_upraveno.pdf'));
+      upraveny = nova.getUrl();
+      const it = slozka.getFoldersByName('originály');
+      f.moveTo(it.hasNext() ? it.next() : slozka.createFolder('originály'));
+    }
+  } catch (e) {
+    kontroly.texty.push('Úprava (ořez/otočení) se nepovedla');
+  }
+
+  const radekData = data[radek - 2];
+  const nastav = (sl, hodnota) => { radekData[sl - 1] = hodnota; };
+  nastav(DK.DRUH, DRUHY[v.druh] || 'Jiné');
+  nastav(DK.DATUM, datumZTextu_(v.datum) || '');
+  nastav(DK.SPLATNOST, datumZTextu_(v.splatnost) || '');
+  nastav(DK.DODAVATEL, String(v.dodavatel || '').slice(0, 120));
+  nastav(DK.ICO, String(v.ico || '').replace(/\D/g, '').slice(0, 10));
+  nastav(DK.CISLO, String(v.cislo || '').slice(0, 40));
+  nastav(DK.VS, String(v.vs || '').replace(/\D/g, '').slice(0, 10));
+  nastav(DK.POPIS, String(v.popis || '').slice(0, 200));
+  nastav(DK.CASTKA, typeof v.castka === 'number' ? Math.round(v.castka * 100) / 100 : '');
+  nastav(DK.MENA, String(v.mena || 'CZK').toUpperCase().slice(0, 3));
+  nastav(DK.UHRADA, UHRADY[v.uhrada] || '');
+  nastav(DK.CITELNOST, CITELNOST[v.citelnost] || '');
+  nastav(DK.UPOZORNENI, kontroly.texty.join('; '));
+  nastav(DK.ZAVAZNOST, kontroly.zavaznost);
+  nastav(DK.SOUBOR, upraveny);
+  nastav(DK.STAV, 'Hotovo');
+  if (kontroly.duplicita) {
+    nastav(DK.STAV, 'Duplicita');
+    try {
+      const cil = slozkaDuplicit_();
+      const idU = idZOdkazu_(upraveny);
+      if (idU && idU !== f.getId()) DriveApp.getFileById(idU).moveTo(cil);
+      f.moveTo(cil);
+    } catch (e) { /* soubor zůstane na místě, doklad je i tak vyřazen */ }
+  }
+  // IČO a VS jako text (nuly na začátku)
+  dk.getRange(radek, DK.VS).setNumberFormat('@');
+  dk.getRange(radek, 1, 1, DK_HLAVICKA.length).setValues([radekData]);
+
+  // Položky
+  const pol = (v.polozky || []).slice(0, 60).filter(p => p && String(p.popis || '').trim());
+  if (pol.length) {
+    const ps = pripravListPolozky_(ss);
+    ps.getRange(ps.getLastRow() + 1, 1, pol.length, 7).setValues(pol.map(p => [
+      radekData[DK.DOKLAD - 1], radekData[DK.KDO - 1], radekData[DK.DATUM - 1], radekData[DK.DODAVATEL - 1],
+      String(p.popis).slice(0, 150), typeof p.mnozstvi === 'number' ? p.mnozstvi : '', typeof p.cena === 'number' ? p.cena : '']));
+  }
+}
+
+// ============================================================================
+// GEMINI
+// ============================================================================
+const AI_POKYN = [
+  'Jsi asistent účetní české školy. Soubor obsahuje jeden účetní doklad (může mít víc stránek).',
+  'Vytěž z něj údaje. Nic si nevymýšlej: co na dokladu není nebo nejde přečíst, vrať jako prázdný text nebo null.',
+  'Všechny částky jsou včetně DPH (DPH se nerozlišuje). Čísla piš jako čísla s desetinnou tečkou.',
+  'druh: "hotovost" = paragon, účtenka, pokladní doklad nebo jiný doklad o zaplacení na místě (hotově i kartou), který odesílatel zaplatil a chce proplatit;',
+  '"faktura" = faktura nebo zálohová faktura k úhradě převodem; "predpis" = platební předpis, výzva k platbě, rozpis záloh, platební kalendář;',
+  '"jine" = cokoli jiného (dobropis, výpis, potvrzení, smlouva bez platby).',
+  'datum = datum vystavení / uskutečnění plnění, splatnost = datum splatnosti, obojí ve formátu RRRR-MM-DD.',
+  'dodavatel = název prodejce / vystavitele, ico = jeho IČO (8 číslic), cislo = číslo dokladu, vs = variabilní symbol.',
+  'popis = stručně česky, co bylo koupeno (max 10 slov). castka = celková částka k úhradě vč. DPH. mena = kód měny (CZK, EUR…).',
+  'uhrada: hotove / kartou / prevodem / neuvedeno.',
+  'polozky = jednotlivé řádky dokladu (nejvýš 40); cena = cena řádku celkem vč. DPH.',
+  'citelnost: dobra = vše jasně čitelné; zhorsena = některé údaje se čtou špatně; spatna = hlavní údaje (částka, datum, dodavatel) nejdou spolehlivě přečíst.',
+  'jistota = 0–100, jak moc si jsi jistý správností castka, datum a druh.',
+  'problem = krátce česky, co je na dokladu nejasné nebo podezřelé (jinak prázdné).',
+  'stranky = pro každou stránku souboru v pořadí: horni_okraj = kde je horní okraj textu dokladu na stránce, jak je teď uložená',
+  '(nahore = je správně, vpravo = text je otočený o 90° doprava, dole = vzhůru nohama, vlevo = otočený o 90° doleva);',
+  'ramecek = [ymin, xmin, ymax, xmax] v rozsahu 0–1000 = ohraničení samotného papíru dokladu na stránce, jak je teď uložená (bez stolu a pozadí).',
+].join('\n');
+
+const AI_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    druh: { type: 'STRING', enum: ['hotovost', 'faktura', 'predpis', 'jine'] },
+    datum: { type: 'STRING' }, splatnost: { type: 'STRING' }, dodavatel: { type: 'STRING' }, ico: { type: 'STRING' },
+    cislo: { type: 'STRING' }, vs: { type: 'STRING' }, popis: { type: 'STRING' },
+    castka: { type: 'NUMBER', nullable: true }, mena: { type: 'STRING' },
+    uhrada: { type: 'STRING', enum: ['hotove', 'kartou', 'prevodem', 'neuvedeno'] },
+    polozky: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+      popis: { type: 'STRING' }, mnozstvi: { type: 'NUMBER', nullable: true }, cena: { type: 'NUMBER', nullable: true } }, required: ['popis'] } },
+    citelnost: { type: 'STRING', enum: ['dobra', 'zhorsena', 'spatna'] },
+    jistota: { type: 'INTEGER' },
+    problem: { type: 'STRING' },
+    stranky: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+      horni_okraj: { type: 'STRING', enum: ['nahore', 'vpravo', 'dole', 'vlevo'] },
+      ramecek: { type: 'ARRAY', items: { type: 'INTEGER' } } }, required: ['horni_okraj', 'ramecek'] } },
+  },
+  required: ['druh', 'datum', 'dodavatel', 'castka', 'citelnost', 'jistota', 'stranky'],
+  propertyOrdering: ['druh', 'datum', 'splatnost', 'dodavatel', 'ico', 'cislo', 'vs', 'popis', 'castka', 'mena', 'uhrada',
+    'polozky', 'citelnost', 'jistota', 'problem', 'stranky'],
+};
+
+function aktualniModel_() {
+  const m = prop_('GEMINI_MODEL', true);
+  return m && /lite/.test(m) ? m : AI_MODEL_VYCHOZI;   // starší uložený „Flash“ má jen 20 dotazů denně
+}
+
+function rozpoznejDoklad_(vstup, klic, znovu) {
+  const model = aktualniModel_();
+  const generace = /gemini-2\./.test(model)
+    ? { thinkingConfig: { thinkingBudget: 0 } } : {};   // novější modely si přemýšlení řídí samy
+  const telo = {
+    contents: [{ parts: [
+      { inline_data: { mime_type: vstup.typ, data: Utilities.base64Encode(vstup.bajty) } },
+      { text: AI_POKYN },
+    ] }],
+    generationConfig: Object.assign({ temperature: 0, responseMimeType: 'application/json', responseSchema: AI_SCHEMA }, generace),
+  };
+  const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+    method: 'post', contentType: 'application/json', payload: JSON.stringify(telo),
+    headers: { 'x-goog-api-key': klic }, muteHttpExceptions: true,
+  });
+  const kod = r.getResponseCode();
+  const text = r.getContentText();
+  if (kod === 429 && !znovu && /per ?day|PerDay|daily/i.test(text)) {
+    // Denní limit tohoto modelu vyčerpán → jiný Flash-Lite (každý model má vlastní limit)
+    const novy = nejlepsiModel_(klic, model);
+    if (novy && novy !== model) {
+      PropertiesService.getScriptProperties().setProperty('GEMINI_MODEL', novy);
+      return rozpoznejDoklad_(vstup, klic, true);
+    }
+  }
+  if (kod === 429 || kod === 503) {
+    const e = new Error(kod === 429 ? 'Vyčerpán limit bezplatné úrovně Gemini, pokračuje se později' : 'Gemini je přetížené, pokračuje se později');
+    e.limit = true; throw e;
+  }
+  if (kod !== 200) {
+    let zprava = text;
+    try { zprava = JSON.parse(text).error.message; } catch (e) { /* text */ }
+    // Model Google zrušil nebo ho nedává novým účtům → sám vybere nejnovější dostupný Flash a zkusí znovu
+    if (!znovu && (kod === 404 || /no longer available|not found|not supported/i.test(zprava))) {
+      const novy = nejlepsiModel_(klic, model);
+      if (novy && novy !== model) {
+        PropertiesService.getScriptProperties().setProperty('GEMINI_MODEL', novy);
+        return rozpoznejDoklad_(vstup, klic, true);
+      }
+    }
+    throw new Error('Gemini ' + kod + ': ' + String(zprava).slice(0, 120));
+  }
+  const j = JSON.parse(text);
+  const kand = j.candidates && j.candidates[0];
+  const vystup = kand && kand.content && kand.content.parts && kand.content.parts.map(p => p.text || '').join('');
+  if (!vystup) throw new Error('Gemini nevrátilo výsledek (' + (kand && kand.finishReason || 'bez důvodu') + ')');
+  return JSON.parse(vystup);
+}
+
+// ============================================================================
+// KONTROLY – barevné upozornění (0 = v pořádku, 1 = oranžová, 2 = červená)
+// ============================================================================
+function kontrolaDokladu_(v, data, index) {
+  const texty = [];
+  let z = 0;
+  const cervena = t => { texty.push(t); z = 2; };
+  const oranzova = t => { texty.push(t); z = Math.max(z, 1); };
+
+  if (v.citelnost === 'spatna') cervena('Špatně čitelné');
+  if (typeof v.castka !== 'number') cervena('Chybí částka');
+  const datum = datumZTextu_(v.datum);
+  if (!datum) cervena('Chybí datum');
+  if (v.citelnost === 'zhorsena') oranzova('Hůř čitelné');
+  if (typeof v.jistota === 'number' && v.jistota < 70) oranzova('AI si není jistá (' + v.jistota + ' %)');
+  if (datum) {
+    const dny = (Date.now() - datum.getTime()) / 864e5;
+    if (dny < -2) oranzova('Datum v budoucnu');
+    else if (dny > 365) oranzova('Doklad starší než rok');
+  }
+  if (v.mena && String(v.mena).toUpperCase() !== 'CZK') oranzova('Cizí měna (' + v.mena + ')');
+  const ceny = (v.polozky || []).map(p => p && p.cena).filter(c => typeof c === 'number');
+  if (typeof v.castka === 'number' && ceny.length >= 2) {
+    const soucet = ceny.reduce((a, b) => a + b, 0);
+    if (Math.abs(soucet - v.castka) > 1) oranzova('Součet položek (' + soucet.toFixed(2) + ') nesedí na celkovou částku');
+  }
+  if (v.druh === 'jine') oranzova('Nezařazený druh dokladu');
+  if (v.druh !== 'hotovost' && v.splatnost) {
+    const s = datumZTextu_(v.splatnost);
+    if (s && s.getTime() < Date.now() - 864e5) oranzova('Po splatnosti');
+  }
+  const dup = najdiDuplicitu_(v, data, index);
+  let duplicita = '';
+  if (dup && dup.jista) { duplicita = dup.doklad; oranzova('Duplicita – stejný doklad už je jako ' + dup.doklad + ', vyřazeno do složky Duplicity'); }
+  else if (dup) oranzova('Možná duplicita s ' + dup.doklad);
+  if (v.problem) texty.push('AI: ' + String(v.problem).slice(0, 120));
+  return { texty, zavaznost: z, duplicita };
+}
+
+function najdiDuplicitu_(v, data, index) {
+  if (typeof v.castka !== 'number') return null;
+  const datum = datumZTextu_(v.datum);
+  const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9á-ž]/g, '');
+  const ico = String(v.ico || '').replace(/\D/g, ''), dod = norm(v.dodavatel), cislo = norm(v.cislo);
+  for (let i = 0; i < data.length; i++) {
+    if (i === index) continue;
+    const r = data[i];
+    if (String(r[DK.STAV - 1]) !== 'Hotovo' || typeof r[DK.CASTKA - 1] !== 'number') continue;
+    if (Math.abs(r[DK.CASTKA - 1] - v.castka) > 0.01) continue;
+    const stejneCislo = cislo && norm(r[DK.CISLO - 1]) === cislo;
+    const stejnyDodavatel = (ico && String(r[DK.ICO - 1]) === ico) || (dod && norm(r[DK.DODAVATEL - 1]) === dod);
+    const rd = r[DK.DATUM - 1] instanceof Date ? r[DK.DATUM - 1] : null;
+    const stejneDatum = datum && rd && Math.abs(rd.getTime() - datum.getTime()) < 864e5;
+    // Jistá duplicita = stejné číslo dokladu, dodavatel i částka (vyřadí se). Jen stejný dodavatel, den a částka = možná (označí se).
+    if (stejneCislo && stejnyDodavatel) return { doklad: String(r[DK.DOKLAD - 1]), jista: true };
+    if (stejnyDodavatel && stejneDatum) return { doklad: String(r[DK.DOKLAD - 1]), jista: false };
+  }
+  return null;
+}
+
+// ============================================================================
+// UPRAVENÁ KOPIE – oříznutí a otočení (pdf-lib; originální obraz zůstává beze ztráty kvality)
+// ============================================================================
+const OTOCENI = { nahore: 0, vpravo: 270, dole: 180, vlevo: 90 };   // /Rotate po směru hodinových ručiček
+
+/** Vrátí bajty upraveného PDF, nebo null, když není co upravovat. */
+async function upravenePdf_(vstup, stranky) {
+  const PDFLib = pdfLib_();
+  const pdf = await PDFLib.PDFDocument.create();
+  let zmena = false;
+  const uprav = (strana, info, w, h, x0, y0) => {
+    if (!info) return;
+    const rot = OTOCENI[info.horni_okraj] || 0;
+    const b = info.ramecek;
+    if (Array.isArray(b) && b.length === 4 && b.every(n => typeof n === 'number')) {
+      const [ymin, xmin, ymax, xmax] = b.map(n => Math.min(1000, Math.max(0, n)));
+      const plocha = (ymax - ymin) * (xmax - xmin) / 1e6;
+      if (ymax > ymin && xmax > xmin && plocha > 0.05 && plocha < 0.85) {
+        const okraj = 0.02;
+        const left = Math.max(0, xmin / 1000 - okraj) * w, right = Math.min(1, xmax / 1000 + okraj) * w;
+        const top = Math.max(0, ymin / 1000 - okraj) * h, bottom = Math.min(1, ymax / 1000 + okraj) * h;
+        strana.setMediaBox(x0 + left, y0 + h - bottom, right - left, bottom - top);
+        strana.setCropBox(x0 + left, y0 + h - bottom, right - left, bottom - top);
+        zmena = true;
+      }
+    }
+    if (rot) { strana.setRotation(PDFLib.degrees(rot)); zmena = true; }
+  };
+
+  if (vstup.typ === 'application/pdf') {
+    const zdroj = await PDFLib.PDFDocument.load(new Uint8Array(vstup.bajty), { ignoreEncryption: true });
+    const kopie = await pdf.copyPages(zdroj, zdroj.getPageIndices());
+    kopie.forEach((s, i) => {
+      pdf.addPage(s);
+      if (s.getRotation().angle % 360 !== 0) return;   // stránky s vlastním otočením nechat být
+      const mb = s.getMediaBox();
+      uprav(s, stranky[i], mb.width, mb.height, mb.x, mb.y);
+    });
+  } else {
+    const img = await pdf.embedJpg(new Uint8Array(vstup.bajty));
+    const s = vlozObrazek_(pdf, img, exifOtoceni_(vstup.bajty), 595);
+    const mb = s.getMediaBox();
+    if (exifOtoceni_(vstup.bajty) !== 1) zmena = true;   // už samotné narovnání podle EXIF je úprava
+    uprav(s, stranky[0], mb.width, mb.height, 0, 0);
+  }
+  if (!zmena) return null;
+  return Array.from(await pdf.save()).map(b => b > 127 ? b - 256 : b);
+}
+
+// ============================================================================
+// MĚSÍČNÍ SOUČTY (list Měsíce, přepočítá se po každém zpracování a kontrole)
+// ============================================================================
+function prepocitejMesice_(ss) {
+  const souhrn = mesicniSouhrn_(ss);
+  let sh = ss.getSheetByName(LIST_MESICE);
+  if (!sh) sh = ss.insertSheet(LIST_MESICE);
+  sh.clear();
+  const h1 = ['Měsíc', 'Dokladů', 'Hotovost', 'Faktury', 'Předpisy', 'Jiné', 'Celkem vč. DPH', 'Hotovost ke kontrole', 'Problémových'];
+  const r1 = souhrn.mesice.map(m => [m.mesic, m.pocet, m.hotovost, m.faktura, m.predpis, m.jine, m.celkem, m.kKontrole, m.problemu]);
+  sh.getRange(1, 1, 1, h1.length).setValues([h1]).setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff');
+  if (r1.length) sh.getRange(2, 1, r1.length, h1.length).setValues(r1);
+  const start = r1.length + 4;
+  const h2 = ['Měsíc', 'Odesílatel', 'Dokladů', 'Celkem vč. DPH', 'Hotovost', 'Hotovost zkontrolovaná', 'Hotovost oznámená'];
+  const r2 = souhrn.odesilatele.map(o => [o.mesic, o.kdo, o.pocet, o.celkem, o.hotovost, o.zkontrolovano, o.oznameno]);
+  sh.getRange(start - 1, 1).setValue('Podle odesílatelů').setFontWeight('bold');
+  sh.getRange(start, 1, 1, h2.length).setValues([h2]).setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff');
+  if (r2.length) sh.getRange(start + 1, 1, r2.length, h2.length).setValues(r2);
+  sh.getRange('C2:G' + Math.max(2, r1.length + 1)).setNumberFormat('#,##0.00 "Kč"');
+  if (r2.length) sh.getRange(start + 1, 4, r2.length, 4).setNumberFormat('#,##0.00 "Kč"');
+  sh.setFrozenRows(1);
+}
+
+/** Součty podle měsíce dokladu (bez data podle přijetí). Jen CZK. */
+function mesicniSouhrn_(ss) {
+  const dk = ss.getSheetByName(LIST_DOKLADY);
+  const tz = Session.getScriptTimeZone();
+  const mesice = {}, odes = {};
+  if (dk && dk.getLastRow() > 1) {
+    dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length).getValues().forEach(r => {
+      if (!r[DK.DOKLAD - 1] || r[DK.STAV - 1] === 'Duplicita') return;   // vyřazené duplicity se nepočítají
+      const d = r[DK.DATUM - 1] instanceof Date ? r[DK.DATUM - 1] : (r[DK.PRIJATO - 1] instanceof Date ? r[DK.PRIJATO - 1] : null);
+      if (!d) return;
+      const mesic = Utilities.formatDate(d, tz, 'yyyy-MM');
+      const castka = typeof r[DK.CASTKA - 1] === 'number' && (r[DK.MENA - 1] || 'CZK') === 'CZK' ? r[DK.CASTKA - 1] : 0;
+      const druh = klicDruhu_(r[DK.DRUH - 1]);
+      const m = mesice[mesic] = mesice[mesic] || { mesic, pocet: 0, hotovost: 0, faktura: 0, predpis: 0, jine: 0, celkem: 0, kKontrole: 0, problemu: 0 };
+      m.pocet++; m.celkem += castka;
+      if (druh) m[druh] += castka;
+      if (druh !== 'hotovost' && !r[DK.KONTROLA - 1] && r[DK.STAV - 1] === 'Hotovo') m.kKontrole++;   // ke schválení
+      if (Number(r[DK.ZAVAZNOST - 1]) >= 1) m.problemu++;
+      const k = mesic + '|' + r[DK.KDO - 1];
+      const o = odes[k] = odes[k] || { mesic, kdo: String(r[DK.KDO - 1]), pocet: 0, celkem: 0, hotovost: 0, zkontrolovano: 0, oznameno: 0 };
+      o.pocet++; o.celkem += castka;
+      if (druh === 'hotovost') o.hotovost += castka;
+      else {
+        if (r[DK.KONTROLA - 1] === 'Zkontrolováno') o.zkontrolovano += castka;   // schváleno k proplacení
+        if (r[DK.OZNAMENO - 1] && r[DK.KONTROLA - 1] === 'Zkontrolováno') o.oznameno += castka;
+      }
+    });
+  }
+  const zaokr = o => { Object.keys(o).forEach(k => { if (typeof o[k] === 'number') o[k] = Math.round(o[k] * 100) / 100; }); return o; };
+  return {
+    mesice: Object.values(mesice).sort((a, b) => b.mesic.localeCompare(a.mesic)).map(zaokr),
+    odesilatele: Object.values(odes).sort((a, b) => b.mesic.localeCompare(a.mesic) || a.kdo.localeCompare(b.kdo, 'cs')).map(zaokr),
+  };
+}
+
+function klicDruhu_(text) {
+  return Object.keys(DRUHY).find(k => DRUHY[k] === text) || '';
+}
+
+// ============================================================================
+// KONTROLA ÚČETNÍ A OZNÁMENÍ ODESÍLATELŮM
+// ============================================================================
+/** Označí / zruší „Zkontrolováno“ u dokladů (pole čísel D00001…). */
+function nastavKontrolu_(doklady, ok) {
+  const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+  const dk = pripravListDoklady_(ss);
+  const hledane = new Set(doklady.map(String));
+  if (dk.getLastRow() < 2) return 0;
+  const rozsah = dk.getRange(2, DK.KONTROLA, dk.getLastRow() - 1, 3);
+  const hodnoty = rozsah.getValues();
+  const cisla = dk.getRange(2, DK.DOKLAD, dk.getLastRow() - 1, 1).getValues();
+  let n = 0;
+  cisla.forEach((c, i) => {
+    if (!hledane.has(String(c[0]))) return;
+    if (ok && hodnoty[i][0] !== 'Zkontrolováno') { hodnoty[i][0] = 'Zkontrolováno'; hodnoty[i][1] = new Date(); n++; }
+    if (!ok && hodnoty[i][0] === 'Zkontrolováno' && !hodnoty[i][2]) { hodnoty[i][0] = ''; hodnoty[i][1] = ''; n++; }
+  });
+  rozsah.setValues(hodnoty);
+  prepocitejMesice_(ss);
+  return n;
+}
+
+/** Oprava údajů účetní (když AI přečte něco špatně). */
+function opravDoklad_(p) {
+  const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+  const dk = pripravListDoklady_(ss);
+  if (dk.getLastRow() < 2) throw new Error('Doklad nenalezen.');
+  const i = dk.getRange(2, DK.DOKLAD, dk.getLastRow() - 1, 1).getValues().findIndex(r => String(r[0]) === String(p.doklad));
+  if (i < 0) throw new Error('Doklad nenalezen.');
+  const radek = i + 2;
+  const r = dk.getRange(radek, 1, 1, DK_HLAVICKA.length).getValues()[0];
+  if (p.druh !== undefined) { if (!DRUHY[p.druh]) throw new Error('Neplatný druh.'); r[DK.DRUH - 1] = DRUHY[p.druh]; }
+  if (p.datum !== undefined) r[DK.DATUM - 1] = datumZTextu_(p.datum) || '';
+  if (p.castka !== undefined) {
+    const c = Number(String(p.castka).replace(/\s/g, '').replace(',', '.'));
+    r[DK.CASTKA - 1] = String(p.castka).trim() === '' ? '' : (isFinite(c) ? Math.round(c * 100) / 100 : r[DK.CASTKA - 1]);
+  }
+  if (p.dodavatel !== undefined) r[DK.DODAVATEL - 1] = String(p.dodavatel).slice(0, 120);
+  if (p.poznamka !== undefined) r[DK.POZN_UCETNI - 1] = String(p.poznamka).slice(0, 500);
+  if (p.vyreseno) { r[DK.ZAVAZNOST - 1] = 0; r[DK.UPOZORNENI - 1] = r[DK.UPOZORNENI - 1] ? 'Vyřešeno: ' + String(r[DK.UPOZORNENI - 1]).replace(/^Vyřešeno: /, '') : ''; }
+  dk.getRange(radek, 1, 1, DK_HLAVICKA.length).setValues([r]);
+  prepocitejMesice_(ss);
+}
+
+/** Pošle odesílatelům e-mail se zkontrolovanými, dosud neoznámenými hotovostními doklady. */
+function odeslatOznameni() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30 * 1000);
+  try { return odeslatOznameni_(); } finally { lock.releaseLock(); }
+}
+
+function odeslatOznameni_() {
+  const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+  const dk = pripravListDoklady_(ss);
+  const vysledek = { odeslano: 0, bezEmailu: [] };
+  if (dk.getLastRow() < 2) return vysledek;
+  const tz = Session.getScriptTimeZone();
+  const data = dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length).getValues();
+  const emaily = emailyOdesilatelu_(ss);
+  const podle = {};
+  data.forEach((r, i) => {
+    // Schvaluje se proplacení faktur, předpisů a smluv (ne hotovosti)
+    if (r[DK.KONTROLA - 1] !== 'Zkontrolováno' || r[DK.STAV - 1] !== 'Hotovo' || klicDruhu_(r[DK.DRUH - 1]) === 'hotovost') return;
+    const kdo = String(r[DK.KDO - 1]);
+    (podle[kdo] = podle[kdo] || { nove: [], historie: [] })[r[DK.OZNAMENO - 1] ? 'historie' : 'nove'].push(i);
+  });
+  const log = pripravListOznameni_(ss);
+  const ted = new Date();
+  const fd = d => d instanceof Date ? Utilities.formatDate(d, tz, 'd. M. yyyy') : '';
+  const kc = n => typeof n === 'number' ? (n < 0 ? '-' : '') + Math.abs(n).toFixed(2).replace(/\B(?=(\d{3})+\.)/g, ' ').replace('.', ',') + ' Kč' : '';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const tabulka = (radky, sOznamenim) => '<table cellpadding="6" style="border-collapse:collapse;font-size:14px">' +
+    '<tr style="background:#13253d;color:#fff"><th align="left">Doklad</th><th align="left">Datum</th><th align="left">Dodavatel / popis</th><th align="right">Částka vč. DPH</th>' +
+    (sOznamenim ? '<th align="left">Oznámeno</th>' : '') + '</tr>' +
+    radky.map(i => { const r = data[i]; return '<tr style="border-bottom:1px solid #ddd"><td>' + esc(r[DK.DOKLAD - 1]) + '</td>' +
+      '<td>' + fd(r[DK.DATUM - 1]) + '</td><td>' + esc(r[DK.DODAVATEL - 1]) + (r[DK.POPIS - 1] ? '<br><small>' + esc(r[DK.POPIS - 1]) + '</small>' : '') + '</td>' +
+      '<td align="right">' + kc(r[DK.CASTKA - 1]) + '</td>' + (sOznamenim ? '<td>' + fd(r[DK.OZNAMENO - 1]) + '</td>' : '') + '</tr>'; }).join('') + '</table>';
+
+  Object.keys(podle).forEach(kdo => {
+    const s = podle[kdo];
+    if (!s.nove.length) return;
+    const email = emaily[kdo];
+    if (!email) { vysledek.bezEmailu.push(kdo); return; }
+    const soucet = s.nove.reduce((a, i) => a + (typeof data[i][DK.CASTKA - 1] === 'number' ? data[i][DK.CASTKA - 1] : 0), 0);
+    const pulRoku = ted.getTime() - 183 * 864e5;
+    const hist = s.historie.filter(i => data[i][DK.OZNAMENO - 1] instanceof Date && data[i][DK.OZNAMENO - 1].getTime() > pulRoku)
+      .sort((a, b) => data[b][DK.OZNAMENO - 1] - data[a][DK.OZNAMENO - 1]).slice(0, 50);
+    const html = '<div style="font-family:Arial,sans-serif;color:#13253d">' +
+      '<p>Dobrý den,</p><p>účetní <b>schválila k proplacení</b> tyto doklady:</p>' +
+      tabulka(s.nove, false) + '<p><b>Celkem schváleno k proplacení: ' + kc(soucet) + '</b></p>' +
+      (hist.length ? '<h3 style="margin-top:28px">Dříve schválené doklady (posledních 6 měsíců)</h3>' + tabulka(hist, true) : '') +
+      '<p style="color:#666;font-size:12px;margin-top:28px">Zpráva je odeslána automaticky z aplikace Doklady LM. Na tento e-mail neodpovídejte, s dotazy se obraťte na účetní.</p></div>';
+    MailApp.sendEmail({ to: email, subject: 'Schváleno k proplacení (' + s.nove.length + ', ' + kc(soucet) + ')',
+      htmlBody: html, name: 'LM účetní kancelář' });
+    s.nove.forEach(i => dk.getRange(i + 2, DK.OZNAMENO).setValue(ted));
+    log.appendRow([ted, kdo, email, s.nove.map(i => data[i][DK.DOKLAD - 1]).join(', '), s.nove.length, Math.round(soucet * 100) / 100]);
+    vysledek.odeslano++;
+  });
+  if (vysledek.odeslano) prepocitejMesice_(ss);
+  return vysledek;
+}
+
+function emailyOdesilatelu_(ss) {
+  const sh = ss.getSheetByName(LIST_ODESILATELE);
+  const m = {};
+  if (!sh || sh.getLastRow() < 2) return m;
+  sh.getRange(2, 1, sh.getLastRow() - 1, OD.EMAIL).getValues().forEach(r => {
+    const e = String(r[OD.EMAIL - 1] || '').trim();
+    if (String(r[OD.JMENO - 1]).trim() && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) m[String(r[OD.JMENO - 1]).trim()] = e;
+  });
+  return m;
+}
+
+// ============================================================================
+// DATA PRO APLIKACE (účetní, správa)
+// ============================================================================
+/** Údaje ze zpracování podle čísla dokladu (pro přehled účetní). */
+function dokladyProPrehled_(ss) {
+  const dk = ss.getSheetByName(LIST_DOKLADY);
+  const tz = Session.getScriptTimeZone();
+  const m = {};
+  if (!dk || dk.getLastRow() < 2) return m;
+  const od = Math.max(2, dk.getLastRow() - 1999);
+  const fd = d => d instanceof Date ? Utilities.formatDate(d, tz, 'yyyy-MM-dd') : '';
+  dk.getRange(od, 1, dk.getLastRow() - od + 1, DK_HLAVICKA.length).getValues().forEach(r => {
+    m[String(r[DK.DOKLAD - 1])] = {
+      druh: klicDruhu_(r[DK.DRUH - 1]), datum: fd(r[DK.DATUM - 1]), splatnost: fd(r[DK.SPLATNOST - 1]),
+      dodavatel: String(r[DK.DODAVATEL - 1]), ico: String(r[DK.ICO - 1]), cislo: String(r[DK.CISLO - 1]), vs: String(r[DK.VS - 1]),
+      popis: String(r[DK.POPIS - 1]), castka: typeof r[DK.CASTKA - 1] === 'number' ? r[DK.CASTKA - 1] : null,
+      mena: String(r[DK.MENA - 1] || ''), uhrada: String(r[DK.UHRADA - 1]), citelnost: String(r[DK.CITELNOST - 1]),
+      upozorneni: String(r[DK.UPOZORNENI - 1]), zavaznost: Number(r[DK.ZAVAZNOST - 1]) || 0,
+      kontrola: r[DK.KONTROLA - 1] === 'Zkontrolováno', vraceno: r[DK.KONTROLA - 1] === 'Vráceno', kontrolaDne: fd(r[DK.KONTROLA_DNE - 1]), oznameno: fd(r[DK.OZNAMENO - 1]),
+      soubor: String(r[DK.SOUBOR - 1]), original: String(r[DK.ORIGINAL - 1]), poznUcetni: String(r[DK.POZN_UCETNI - 1]),
+      zpracovani: String(r[DK.STAV - 1]),
+    };
+  });
+  return m;
+}
+
+function historieOznameni_(ss) {
+  const sh = ss.getSheetByName(LIST_OZNAMENI);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const tz = Session.getScriptTimeZone();
+  const od = Math.max(2, sh.getLastRow() - 99);
+  return sh.getRange(od, 1, sh.getLastRow() - od + 1, 6).getValues().reverse().map(r => ({
+    cas: r[0] instanceof Date ? Utilities.formatDate(r[0], tz, 'd.M.yyyy H:mm') : '', kdo: r[1], email: r[2],
+    doklady: r[3], pocet: r[4], castka: r[5] }));
+}
+
+function stavAi_() {
+  const props = PropertiesService.getScriptProperties();
+  const s = { klic: !!props.getProperty('GEMINI_KLIC'), model: aktualniModel_(),
+    ceka: 0, hotovo: 0, chyby: 0, posledniChyba: props.getProperty('AI_POSLEDNI_CHYBA') || '' };
+  const dk = SpreadsheetApp.openById(prop_('SPREADSHEET_ID')).getSheetByName(LIST_DOKLADY);
+  if (dk && dk.getLastRow() > 1) dk.getRange(2, DK.STAV, dk.getLastRow() - 1, 1).getValues().forEach(r => {
+    const t = String(r[0]);
+    if (t === 'Hotovo' || t === 'Duplicita') s.hotovo++; else if (t.indexOf('Chyba') === 0) s.chyby++; else if (t) s.ceka++;
+  });
+  return s;
+}
+
+/** Uloží a ověří klíč Gemini, založí časovače. */
+/** Nejnovější model „gemini-X.Y-flash-lite“ (bez preview), který umí generateContent. */
+function nejlepsiModel_(klic, nechci) {
+  const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', {
+    headers: { 'x-goog-api-key': klic }, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return '';
+  const verze = n => Number((/gemini-(\d+(?:\.\d+)?)-flash-lite$/.exec(n) || [, 0])[1]);
+  const modely = (JSON.parse(r.getContentText()).models || [])
+    .filter(m => (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0)
+    .map(m => String(m.name).replace(/^models\//, ''))
+    .filter(n => verze(n) > 0 && n !== nechci)
+    .sort((a, b) => verze(b) - verze(a));
+  return modely[0] || '';
+}
+
+/** Vrátí '' když klíč funguje, jinak popis chyby od Gemini. */
+function testKlice_(klic) {
+  const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', {
+    headers: { 'x-goog-api-key': klic }, muteHttpExceptions: true });
+  if (r.getResponseCode() === 200) return '';
+  let zprava = r.getContentText();
+  try { zprava = JSON.parse(zprava).error.message; } catch (e) { /* text */ }
+  return 'Gemini ' + r.getResponseCode() + ' – ' + String(zprava).slice(0, 200);
+}
+
+function ulozKlicAi_(klic) {
+  klic = String(klic || '').trim();
+  if (!/^[A-Za-z0-9_.-]{20,}$/.test(klic)) throw new Error('Vložte celý klíč z aistudio.google.com (bez mezer).');
+  const chyba = testKlice_(klic);
+  if (chyba) throw new Error('Klíč nefunguje: ' + chyba);
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('GEMINI_KLIC', klic);
+  props.deleteProperty('AI_POSLEDNI_CHYBA');
+  zalozCasovace_();
+  naplanujZpracovani_();
+}
+
+/** Doklady s chybou zpracování zařadí znovu do fronty. */
+function znovuZpracovat_() {
+  const dk = SpreadsheetApp.openById(prop_('SPREADSHEET_ID')).getSheetByName(LIST_DOKLADY);
+  if (dk && dk.getLastRow() > 1) {
+    const r = dk.getRange(2, DK.STAV, dk.getLastRow() - 1, 1);
+    const v = r.getValues();
+    const p = dk.getRange(2, DK.POKUSY, v.length, 1).getValues();
+    v.forEach((x, i) => { if (String(x[0]).indexOf('Chyba') === 0) { x[0] = 'Čeká'; p[i][0] = 0; } });
+    r.setValues(v); dk.getRange(2, DK.POKUSY, v.length, 1).setValues(p);
+  }
+  naplanujZpracovani_();
+}
+
+// ============================================================================
+// LISTY
+// ============================================================================
+function pripravListDoklady_(ss) {
+  let sh = ss.getSheetByName(LIST_DOKLADY);
+  if (sh) return sh;
+  sh = ss.insertSheet(LIST_DOKLADY);
+  sh.getRange(1, 1, 1, DK_HLAVICKA.length).setValues([DK_HLAVICKA])
+    .setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff').setWrap(true);
+  sh.setFrozenRows(1); sh.setFrozenColumns(1);
+  const n = sh.getMaxRows() - 1;
+  sh.getRange(2, DK.PRIJATO, n, 1).setNumberFormat('d.M.yyyy H:mm');
+  [DK.DATUM, DK.SPLATNOST, DK.KONTROLA_DNE, DK.OZNAMENO].forEach(c => sh.getRange(2, c, n, 1).setNumberFormat('d.M.yyyy'));
+  sh.getRange(2, DK.CASTKA, n, 1).setNumberFormat('#,##0.00');
+  sh.getRange(2, DK.ICO, n, 1).setNumberFormat('@'); sh.getRange(2, DK.VS, n, 1).setNumberFormat('@');
+  sh.setColumnWidth(DK.DODAVATEL, 180); sh.setColumnWidth(DK.POPIS, 220); sh.setColumnWidth(DK.UPOZORNENI, 260);
+  sh.hideColumns(DK.POKUSY, 2);
+  // Barvy podle závažnosti a kontroly (pravidla platí i pro ruční úpravy v tabulce)
+  const cely = sh.getRange(2, 1, n, DK_HLAVICKA.length);
+  sh.setConditionalFormatRules([
+    SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=$Z2=2').setBackground('#f8d7d4').setRanges([cely]).build(),
+    SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=$Z2=1').setBackground('#fde9c8').setRanges([cely]).build(),
+    SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=$Q2="Zkontrolováno"').setBackground('#dcefdc').setRanges([cely]).build(),
+    SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=AND($A2<>"";$X2<>"Hotovo")').setFontColor('#8a8a8a').setRanges([cely]).build(),
+  ]);
+  return sh;
+}
+
+function pripravListPolozky_(ss) {
+  let sh = ss.getSheetByName(LIST_POLOZKY);
+  if (sh) return sh;
+  sh = ss.insertSheet(LIST_POLOZKY);
+  sh.getRange(1, 1, 1, 7).setValues([['Doklad', 'Odesílatel', 'Datum dokladu', 'Dodavatel', 'Položka', 'Množství', 'Cena vč. DPH']])
+    .setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff');
+  sh.setFrozenRows(1);
+  sh.getRange(2, 3, sh.getMaxRows() - 1, 1).setNumberFormat('d.M.yyyy');
+  sh.getRange(2, 7, sh.getMaxRows() - 1, 1).setNumberFormat('#,##0.00');
+  sh.setColumnWidth(5, 300);
+  return sh;
+}
+
+function pripravListOznameni_(ss) {
+  let sh = ss.getSheetByName(LIST_OZNAMENI);
+  if (sh) return sh;
+  sh = ss.insertSheet(LIST_OZNAMENI);
+  sh.getRange(1, 1, 1, 6).setValues([['Odesláno', 'Odesílatel', 'E-mail', 'Doklady', 'Počet', 'Částka vč. DPH']])
+    .setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff');
+  sh.setFrozenRows(1);
+  sh.getRange(2, 1, sh.getMaxRows() - 1, 1).setNumberFormat('d.M.yyyy H:mm');
+  sh.getRange(2, 6, sh.getMaxRows() - 1, 1).setNumberFormat('#,##0.00');
+  return sh;
+}
+
+// ============================================================================
+// POMOCNÉ
+// ============================================================================
+function idZOdkazu_(url) {
+  const m = /\/d\/([A-Za-z0-9_-]{10,})/.exec(String(url || '')) || /[?&]id=([A-Za-z0-9_-]{10,})/.exec(String(url || ''));
+  return m ? m[1] : '';
+}
+
+/** „2026-12-09“ (nebo „9.12.2026“) → Date v poledne (bez posunu časového pásma). */
+function datumZTextu_(t) {
+  t = String(t || '').trim();
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t);
+  if (m) return platneDatum_(+m[1], +m[2], +m[3]);
+  m = /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})/.exec(t);
+  if (m) return platneDatum_(+m[3], +m[2], +m[1]);
+  return null;
+}
+
+function platneDatum_(r, m, d) {
+  if (r < 2000 || r > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const x = new Date(r, m - 1, d, 12);
+  return x.getMonth() === m - 1 ? x : null;
+}
+
+// ============================================================================
+// VRÁCENÍ DOKLADU ODESÍLATELI A DUPLICITY
+// ============================================================================
+function slozkaDuplicit_() {
+  const koren = korenovaSlozka_();
+  const it = koren.getFoldersByName('Duplicity');
+  return it.hasNext() ? it.next() : koren.createFolder('Duplicity');
+}
+
+function radekDokladu_(dk, doklad) {
+  if (dk.getLastRow() < 2) throw new Error('Doklad nenalezen.');
+  const i = dk.getRange(2, DK.DOKLAD, dk.getLastRow() - 1, 1).getValues().findIndex(r => String(r[0]) === String(doklad));
+  if (i < 0) throw new Error('Doklad nenalezen.');
+  return i + 2;
+}
+
+/** Účetní vrátí nečitelný / nesmyslný doklad odesílateli: e-mail s důvodem a dokladem v příloze. */
+function vratitDoklad_(p) {
+  const duvod = String(p.duvod || '').trim().slice(0, 500);
+  if (!duvod) throw new Error('Napište důvod vrácení.');
+  const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+  const dk = pripravListDoklady_(ss);
+  const radek = radekDokladu_(dk, p.doklad);
+  const r = dk.getRange(radek, 1, 1, DK_HLAVICKA.length).getValues()[0];
+  const kdo = String(r[DK.KDO - 1]);
+  const email = emailyOdesilatelu_(ss)[kdo];
+  if (!email) throw new Error('Odesílatel „' + kdo + '“ nemá e-mail. Doplní ho správce ve Správě (Více…).');
+  const tz = Session.getScriptTimeZone();
+  const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const prilohy = [];
+  try {
+    const f = DriveApp.getFileById(idZOdkazu_(r[DK.SOUBOR - 1]) || idZOdkazu_(r[DK.ORIGINAL - 1]));
+    if (f.getSize() < 20 * 1024 * 1024) prilohy.push(f.getBlob());
+  } catch (e) { /* bez přílohy */ }
+  const kdy = r[DK.PRIJATO - 1] instanceof Date ? Utilities.formatDate(r[DK.PRIJATO - 1], tz, 'd. M. yyyy H:mm') : '';
+  const html = '<div style="font-family:Arial,sans-serif;color:#13253d"><p>Dobrý den,</p>' +
+    '<p>účetní vám <b>vrací doklad ' + esc(r[DK.DOKLAD - 1]) + '</b>' + (kdy ? ' (odeslaný ' + kdy + ')' : '') + ' ke kontrole.</p>' +
+    '<p style="background:#fde9c8;padding:10px;border-radius:6px"><b>Důvod:</b> ' + esc(duvod) + '</p>' +
+    (r[DK.DODAVATEL - 1] || typeof r[DK.CASTKA - 1] === 'number' ? '<p>' + esc(r[DK.DODAVATEL - 1]) + (typeof r[DK.CASTKA - 1] === 'number' ? ' · ' + r[DK.CASTKA - 1] + ' Kč' : '') + '</p>' : '') +
+    '<p>' + (prilohy.length ? 'Doklad je v příloze. ' : '') + 'Prosím pošlete ho znovu (čitelně) přes aplikaci Doklady LM, nebo se obraťte na účetní.</p>' +
+    '<p style="color:#666;font-size:12px;margin-top:28px">Zpráva je odeslána automaticky z aplikace Doklady LM.</p></div>';
+  MailApp.sendEmail({ to: email, subject: 'Vrácený doklad ' + r[DK.DOKLAD - 1] + ' – ' + duvod.slice(0, 60), htmlBody: html,
+    name: 'LM účetní kancelář', attachments: prilohy });
+  const ted = new Date();
+  r[DK.KONTROLA - 1] = 'Vráceno'; r[DK.KONTROLA_DNE - 1] = ted; r[DK.ZAVAZNOST - 1] = 2;
+  r[DK.POZN_UCETNI - 1] = ('Vráceno ' + Utilities.formatDate(ted, tz, 'd. M.') + ': ' + duvod + (r[DK.POZN_UCETNI - 1] ? ' | ' + r[DK.POZN_UCETNI - 1] : '')).slice(0, 500);
+  dk.getRange(radek, 1, 1, DK_HLAVICKA.length).setValues([r]);
+  pripravListOznameni_(ss).appendRow([ted, kdo, email, 'VRÁCENO ' + r[DK.DOKLAD - 1] + ': ' + duvod.slice(0, 200), 1,
+    typeof r[DK.CASTKA - 1] === 'number' ? r[DK.CASTKA - 1] : '']);
+  prepocitejMesice_(ss);
+}
+
+/** Účetní: vyřazený doklad není duplicita → zpět mezi doklady a soubory zpět do složky odesílatele. */
+function neniDuplicita_(p) {
+  const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+  const dk = pripravListDoklady_(ss);
+  const radek = radekDokladu_(dk, p.doklad);
+  const r = dk.getRange(radek, 1, 1, DK_HLAVICKA.length).getValues()[0];
+  if (r[DK.STAV - 1] !== 'Duplicita') return;
+  const koren = korenovaSlozka_();
+  const it = koren.getFoldersByName(String(r[DK.KDO - 1]));
+  const cil = it.hasNext() ? it.next() : koren;
+  [r[DK.SOUBOR - 1], r[DK.ORIGINAL - 1]].map(idZOdkazu_).filter((id, i, a) => id && a.indexOf(id) === i)
+    .forEach(id => { try { DriveApp.getFileById(id).moveTo(cil); } catch (e) { /* nevadí */ } });
+  r[DK.STAV - 1] = 'Hotovo';
+  r[DK.UPOZORNENI - 1] = String(r[DK.UPOZORNENI - 1]).split('; ').filter(t => t.indexOf('Duplicita') !== 0).join('; ');
+  r[DK.ZAVAZNOST - 1] = 0;
+  dk.getRange(radek, 1, 1, DK_HLAVICKA.length).setValues([r]);
+  prepocitejMesice_(ss);
+}

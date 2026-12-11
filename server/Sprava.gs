@@ -1,0 +1,490 @@
+/**
+ * LENKA – Sprava.gs
+ * ----------------------------------------------------------------------------
+ * Prvotní nastavení a API pro aplikaci „LENKA Správa“ (účetní).
+ * Účetní pracuje jen v aplikaci na ploše, tabulku ani editor nepotřebuje.
+ * Tabulka slouží jako úložiště dat (listy Odesílatelé a Příjem).
+ * Přehled všech souborů: 00 SOUBORY LENKA.md
+ */
+
+// Adresa aplikací na GitHub Pages (index.html = Odesílání, sprava.html = Správa)
+const ADRESA_APLIKACE = 'https://lm-ucetnikancelar.github.io/';
+
+const VYCHOZI = {
+  NAZEV_KORENOVE_SLOZKY: 'LENKA – doklady',
+  MAX_VELIKOST_MB: 25,
+  POVOLENE_PRIPONY: ['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'gif', 'tif', 'tiff', 'pdf'],
+};
+
+const LIST_ODESILATELE = 'Odesílatelé';
+const LIST_PRIJEM = 'Příjem';
+
+// Sloupce listu Odesílatelé
+const OD = { JMENO: 1, AKTIVNI: 2, ODKAZ: 3, SLOZKA: 4, POSLEDNI: 5, POCET: 6, POZNAMKA: 7, KOD: 8, EMAIL: 9 };
+const OD_HLAVICKA = ['Jméno odesílatele', 'Aktivní', 'Osobní odkaz', 'Složka na Disku',
+  'Naposledy odesláno', 'Počet dokladů', 'Poznámka', 'Kód', 'E-mail'];
+// Sloupce listu Příjem
+const PR = { CAS: 1, KDO: 2, DOKLAD: 3, STRAN: 4, NAZEV: 5, KB: 6, POZN: 7, SOUBOR: 8, UID: 9, STAV: 10, STRANKY: 11 };
+const PR_HLAVICKA = ['Přijato', 'Odesílatel', 'Doklad', 'Stran', 'Název souboru', 'Velikost (kB)',
+  'Poznámka odesílatele', 'Soubor', 'ID odeslání', 'Stav', 'Soubory stránek'];
+
+// ============================================================================
+// PRVOTNÍ NASTAVENÍ – spustit jednou z editoru: vybrat „nastavit“ → Spustit
+// ============================================================================
+function nastavit() {
+  const ss = SpreadsheetApp.getActive();
+  const props = PropertiesService.getScriptProperties();
+
+  // Kopie tabulky (= instalace na jiném účtu): nepoužívat nic z originálu
+  const novaInstalace = props.getProperty('SPREADSHEET_ID') !== ss.getId();
+  if (novaInstalace) ['WEB_APP_URL', 'ROOT_FOLDER_ID', 'ADMIN_TOKEN'].forEach(k => props.deleteProperty(k));
+  props.setProperty('SPREADSHEET_ID', ss.getId());
+
+  const od = pripravListOdesilatelu_(ss);
+  pripravListPrijem_(ss);
+
+  let koren = null;
+  try { koren = DriveApp.getFolderById(props.getProperty('ROOT_FOLDER_ID')); } catch (e) { koren = null; }
+  if (!koren) {
+    koren = DriveApp.createFolder(VYCHOZI.NAZEV_KORENOVE_SLOZKY);
+    props.setProperty('ROOT_FOLDER_ID', koren.getId());
+    try { DriveApp.getFileById(ss.getId()).moveTo(koren); } catch (e) { /* nevadí */ }
+  }
+  if (novaInstalace && od.getLastRow() > 1) od.getRange(2, OD.SLOZKA, od.getLastRow() - 1, 1).clearContent();
+
+  // Jednorázový kód pro první přihlášení do aplikace Správa
+  const kod = String(Math.floor(100000 + Math.random() * 900000));
+  props.setProperty('KOD_SPRAVY', kod);
+
+  // Úklid spouštěčů ze starších verzí
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'priUprave')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+
+  // Vyvolá povolení oprávnění pro přímé nahrávání (UrlFetch + Disk)
+  UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=user', {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } });
+
+  Logger.log('Hotovo. Složka pro doklady: ' + koren.getUrl());
+  Logger.log('KÓD PRO SPRÁVU: ' + kod + '   (zadá se jednou v ' + ADRESA_APLIKACE + 'sprava.html)');
+}
+
+// ============================================================================
+// AKTUALIZACE SERVERU Z GITHUBU – spustit z editoru „aktualizovat“, nebo Správa → Nastavení
+// Stáhne aktuální soubory z https://lm-ucetnikancelar.github.io/server/, přepíše jimi tento
+// projekt (Apps Script API), vytvoří novou verzi a přepne na ni webovou aplikaci (adresa /exec zůstává).
+// Jednou je potřeba zapnout Apps Script API: https://script.google.com/home/usersettings
+// ============================================================================
+const ADRESA_SERVERU = ADRESA_APLIKACE + 'server/';
+
+function aktualizovat() {
+  const v = aktualizovat_();
+  Logger.log(v.text);
+}
+
+function aktualizovat_() {
+  const t = '?t=' + Date.now();   // obejít mezipaměť GitHub Pages
+  const stahni = nazev => {
+    const r = UrlFetchApp.fetch(ADRESA_SERVERU + nazev + t, { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error('Soubor ' + nazev + ' nejde stáhnout z GitHubu (' + r.getResponseCode() + ').');
+    return r.getContentText();
+  };
+  const seznam = JSON.parse(stahni('soubory.json'));
+  const files = seznam.map(nazev => {
+    const zdroj = stahni(nazev);
+    if (zdroj.length < 20) throw new Error('Soubor ' + nazev + ' je prázdný, aktualizace zrušena.');
+    const json = /\.json$/.test(nazev);
+    if (json) JSON.parse(zdroj);   // kontrola, že manifest je platný
+    return { name: nazev.replace(/\.(gs|json)$/, ''), type: json ? 'JSON' : 'SERVER_JS', source: zdroj };
+  });
+  if (!files.some(f => f.name === 'appsscript')) throw new Error('Chybí appsscript.json, aktualizace zrušena.');
+
+  const id = ScriptApp.getScriptId();
+  const api = (metoda, cesta, telo) => {
+    const r = UrlFetchApp.fetch('https://script.googleapis.com/v1/projects/' + id + cesta, {
+      method: metoda, contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      payload: telo ? JSON.stringify(telo) : undefined });
+    const text = r.getContentText();
+    if (r.getResponseCode() !== 200) {
+      let z = text; try { z = JSON.parse(text).error.message; } catch (e) { /* text */ }
+      if (/has not been used|is disabled|User has not enabled the Apps Script API/i.test(z)) {
+        throw new Error('Zapněte Apps Script API: https://script.google.com/home/usersettings → Google Apps Script API → Zapnuto. Pak zkuste znovu.');
+      }
+      throw new Error('Apps Script API ' + r.getResponseCode() + ': ' + String(z).slice(0, 200));
+    }
+    return JSON.parse(text || '{}');
+  };
+
+  api('put', '/content', { files });
+  const popis = 'Aktualizace ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'd. M. yyyy H:mm');
+  const verze = api('post', '/versions', { description: popis }).versionNumber;
+  const nasazeni = (api('get', '/deployments').deployments || [])
+    .filter(d => (d.entryPoints || []).some(e => e.entryPointType === 'WEB_APP'));
+  const adresa = adresaAplikace_();
+  const hlavni = nasazeni.find(d => adresa.indexOf(d.deploymentId) >= 0) || nasazeni[0];
+  if (!hlavni) return { ok: true, text: 'Kód aktualizován (verze ' + verze + '), ale webová aplikace nemá nasazení. Implementovat → Nová implementace.' };
+  api('put', '/deployments/' + hlavni.deploymentId, { deploymentConfig: {
+    scriptId: id, versionNumber: verze, manifestFileName: 'appsscript', description: popis } });
+  PropertiesService.getScriptProperties().setProperty('POSLEDNI_AKTUALIZACE', popis + ' (verze ' + verze + ')');
+  return { ok: true, text: 'Hotovo. ' + popis + ': ' + files.length + ' souborů, verze ' + verze + ', webová aplikace přepnuta (adresa /exec zůstává).' };
+}
+
+// ============================================================================
+// RESET PŘED OSTRÝM PROVOZEM – spustit z editoru: vybrat „resetVse“ → Spustit
+// Smaže všechny doklady (soubory do koše Disku, obnovitelné 30 dní), vyprázdní listy
+// Příjem, Doklady, Položky, Měsíce, Oznámení a číslování začne znovu od D00001.
+// Ponechá odesílatele (jejich odkazy dál fungují), nastavení, klíč Gemini a odkaz účetní.
+// ============================================================================
+function resetVse() {
+  const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30 * 1000);
+  try {
+    let soubory = 0;
+    const vysyp = slozka => {
+      const f = slozka.getFiles();
+      while (f.hasNext()) { const x = f.next(); if (x.getId() !== ss.getId()) { x.setTrashed(true); soubory++; } }
+      const s = slozka.getFolders();
+      while (s.hasNext()) vysyp(s.next());
+    };
+    vysyp(korenovaSlozka_());
+    ['Příjem', 'Doklady', 'Položky', 'Měsíce', 'Oznámení'].forEach(n => {
+      const sh = ss.getSheetByName(n);
+      if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getMaxColumns()).clearContent();
+    });
+    const od = ss.getSheetByName(LIST_ODESILATELE);
+    if (od && od.getLastRow() > 1) {
+      od.getRange(2, OD.POSLEDNI, od.getLastRow() - 1, 1).clearContent();
+      od.getRange(2, OD.POCET, od.getLastRow() - 1, 1).setValue(0);
+    }
+    const props = PropertiesService.getScriptProperties();
+    ['POSLEDNI_DOKLAD', 'AI_POSLEDNI_CHYBA'].forEach(k => props.deleteProperty(k));
+    Logger.log('Hotovo. Do koše přesunuto souborů: ' + soubory + '. Listy vyprázdněny, další doklad bude D00001.');
+    Logger.log('Odesílatelé, jejich odkazy, klíč Gemini a odkaz účetní zůstaly. Podsložky odesílatelů zůstaly (prázdné).');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ============================================================================
+// API APLIKACE SPRÁVA (volá Api.gs → doPost)
+// ============================================================================
+function apiSprava_(p) {
+  const props = PropertiesService.getScriptProperties();
+
+  if (p.akce === 'sprava_prihlasit') {
+    // První přihlášení: adresa /exec + kód z editoru → trvalý klíč správy
+    const kod = props.getProperty('KOD_SPRAVY');
+    if (!kod || String(p.kod || '').trim() !== kod) {
+      throw new Error('Neplatný kód. V Apps Script spusťte znovu „nastavit“ a použijte nový kód z výpisu.');
+    }
+    props.deleteProperty('KOD_SPRAVY');
+    let token = props.getProperty('ADMIN_TOKEN');
+    if (!token) { token = Utilities.getUuid().replace(/-/g, ''); props.setProperty('ADMIN_TOKEN', token); }
+    if (/^https:\/\/script\.google\.com\/.+\/exec$/.test(p.exec || '')) props.setProperty('WEB_APP_URL', p.exec);
+    prepisOdkazy_();
+    return { a: token };
+  }
+
+  const admin = props.getProperty('ADMIN_TOKEN');
+  if (!admin || p.a !== admin) throw new Error('Přístup odepřen. Odkaz na Správu je neplatný.');
+  const sh = listOdesilatelu_();
+
+  switch (p.akce) {
+    case 'sprava_prehled': return prehled_(sh);
+    case 'sprava_pridat': {
+      const jmeno = String(p.jmeno || '').trim().slice(0, 80);
+      if (!jmeno) throw new Error('Zadejte jméno.');
+      const radek = prvniVolnyRadek_(sh);
+      sh.getRange(radek, OD.JMENO).setValue(jmeno);
+      sh.getRange(radek, OD.AKTIVNI).insertCheckboxes().check();
+      sh.getRange(radek, OD.KOD).setValue(novyKod_());
+      const email = String(p.email || '').trim().slice(0, 120);
+      if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) sh.getRange(radek, OD.EMAIL).setValue(email);
+      doplnRadek_(sh, radek);
+      return prehled_(sh);
+    }
+    case 'sprava_aktivni': {
+      const r = radekPodleKodu_(sh, p.k);
+      sh.getRange(r, OD.AKTIVNI).insertCheckboxes().setValue(!!p.aktivni);
+      return prehled_(sh);
+    }
+    case 'sprava_novy_odkaz': {
+      const r = radekPodleKodu_(sh, p.k);
+      sh.getRange(r, OD.KOD).setValue(novyKod_());
+      doplnRadek_(sh, r);
+      return prehled_(sh);
+    }
+    case 'sprava_prejmenovat': {
+      const r = radekPodleKodu_(sh, p.k);
+      const jmeno = String(p.jmeno || '').trim().slice(0, 80);
+      if (!jmeno) throw new Error('Zadejte jméno.');
+      sh.getRange(r, OD.JMENO).setValue(jmeno);
+      return prehled_(sh);
+    }
+    case 'sprava_slozka': {
+      const text = String(p.odkaz || '').trim();
+      const m = /folders\/([A-Za-z0-9_-]{10,})/.exec(text) || /[?&]id=([A-Za-z0-9_-]{10,})/.exec(text);
+      if (!m) throw new Error('Vložte odkaz na složku z Google Disku (Sdílet → Kopírovat odkaz).');
+      let f;
+      try { f = DriveApp.getFolderById(m[1]); f.getName(); } catch (e) { throw new Error('Ke složce z odkazu nemám přístup.'); }
+      props.setProperty('ROOT_FOLDER_ID', f.getId());
+      // Podsložky odesílatelů se založí v nové složce; staré doklady zůstávají ve staré
+      if (sh.getLastRow() > 1) sh.getRange(2, OD.SLOZKA, sh.getLastRow() - 1, 1).clearContent();
+      prepisOdkazy_();
+      return prehled_(sh);
+    }
+    case 'sprava_ucetni_novy': {
+      // Nový odkaz pro účetní (starý přestane fungovat)
+      props.setProperty('UCETNI_TOKEN', novyKod_());
+      return prehled_(sh);
+    }
+    case 'sprava_email': {
+      const r = radekPodleKodu_(sh, p.k);
+      const email = String(p.email || '').trim().slice(0, 120);
+      if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Neplatný e-mail.');
+      if (sh.getRange(1, OD.EMAIL).getValue() !== 'E-mail') sh.getRange(1, OD.EMAIL).setValue('E-mail')
+        .setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff');
+      sh.getRange(r, OD.EMAIL).setValue(email);
+      return prehled_(sh);
+    }
+    case 'sprava_aktualizovat': {
+      const v = aktualizovat_();
+      return Object.assign(prehled_(sh), { aktualizace: v.text });
+    }
+    case 'sprava_ai_klic': ulozKlicAi_(p.klic); return prehled_(sh);
+    case 'sprava_ai_znovu': znovuZpracovat_(); return prehled_(sh);
+    case 'sprava_max': {
+      const mb = Math.round(Number(p.mb));
+      if (!(mb >= 1 && mb <= 200)) throw new Error('Zadejte číslo 1–200.');
+      props.setProperty('MAX_MB', String(mb));
+      return prehled_(sh);
+    }
+    default: throw new Error('Neznámá akce.');
+  }
+}
+
+function prehled_(sh) {
+  const tz = Session.getScriptTimeZone();
+  const odesilatele = [];
+  if (sh.getLastRow() > 1) {
+    const data = sh.getRange(2, 1, sh.getLastRow() - 1, OD_HLAVICKA.length).getValues();
+    data.forEach((r, i) => {
+      if (!String(r[OD.JMENO - 1]).trim()) return;
+      if (!r[OD.KOD - 1] || !r[OD.SLOZKA - 1]) {
+        doplnRadek_(sh, i + 2);
+        r = sh.getRange(i + 2, 1, 1, OD_HLAVICKA.length).getValues()[0];
+      }
+      odesilatele.push({
+        jmeno: String(r[OD.JMENO - 1]), aktivni: r[OD.AKTIVNI - 1] === true, k: r[OD.KOD - 1],
+        odkaz: odkazOdesilatele_(r[OD.KOD - 1]), slozka: r[OD.SLOZKA - 1],
+        posledni: r[OD.POSLEDNI - 1] ? Utilities.formatDate(new Date(r[OD.POSLEDNI - 1]), tz, 'd.M.yyyy H:mm') : '',
+        pocet: Number(r[OD.POCET - 1]) || 0, email: String(r[OD.EMAIL - 1] || ''),
+      });
+    });
+  }
+  const pr = sh.getParent().getSheetByName(LIST_PRIJEM);
+  const doklady = [];
+  if (pr.getLastRow() > 1) {
+    const od = Math.max(2, pr.getLastRow() - 29);
+    pr.getRange(od, 1, pr.getLastRow() - od + 1, PR_HLAVICKA.length).getValues().reverse().forEach(r => doklady.push({
+      cas: r[PR.CAS - 1] ? Utilities.formatDate(new Date(r[PR.CAS - 1]), tz, 'd.M. H:mm') : '',
+      kdo: r[PR.KDO - 1], nazev: r[PR.NAZEV - 1], stran: r[PR.STRAN - 1], url: r[PR.SOUBOR - 1],
+      stav: r[PR.STAV - 1] || 'Hotovo',
+    }));
+  }
+  let slozka = null;
+  try { const f = korenovaSlozka_(); slozka = { nazev: f.getName(), url: f.getUrl() }; } catch (e) { /* chybí */ }
+  return { odesilatele, doklady, slozka, maxMb: cfg_().maxMb, ucetni: odkazUcetni_(), ai: stavAi_(),
+    aktualizace: PropertiesService.getScriptProperties().getProperty('POSLEDNI_AKTUALIZACE') || '' };
+}
+
+/** Odkaz do aplikace pro účetní (jen prohlížení dokladů). */
+function odkazUcetni_() {
+  const props = PropertiesService.getScriptProperties();
+  let t = props.getProperty('UCETNI_TOKEN');
+  if (!t) { t = novyKod_(); props.setProperty('UCETNI_TOKEN', t); }
+  const m = /script\.google\.com\/(?:a\/macros\/([^\/]+)\/|macros\/)s\/([A-Za-z0-9_-]+)\/exec/.exec(adresaAplikace_());
+  if (!m) return '';
+  return ADRESA_APLIKACE + 'ucetni.html?s=' + m[2] + (m[1] ? '&d=' + encodeURIComponent(m[1]) : '') + '&u=' + t;
+}
+
+// ============================================================================
+// API APLIKACE PRO ÚČETNÍ (jen čtení)
+// ============================================================================
+function apiUcetni_(p) {
+  const t = PropertiesService.getScriptProperties().getProperty('UCETNI_TOKEN');
+  if (!t || p.u !== t) throw new Error('Přístup odepřen. Odkaz je neplatný, požádejte správce o nový.');
+  switch (p.akce) {
+    case 'ucetni_kontrola': {
+      const lock = LockService.getScriptLock(); lock.waitLock(30 * 1000);
+      try { nastavKontrolu_((p.doklady || []).slice(0, 500), !!p.ok); } finally { lock.releaseLock(); }
+      break;
+    }
+    case 'ucetni_oprava': {
+      const lock = LockService.getScriptLock(); lock.waitLock(30 * 1000);
+      try { opravDoklad_(p); } finally { lock.releaseLock(); }
+      break;
+    }
+    case 'ucetni_vratit': {
+      const lock = LockService.getScriptLock(); lock.waitLock(30 * 1000);
+      try { vratitDoklad_(p); } finally { lock.releaseLock(); }
+      break;
+    }
+    case 'ucetni_neniduplicita': {
+      const lock = LockService.getScriptLock(); lock.waitLock(30 * 1000);
+      try { neniDuplicita_(p); } finally { lock.releaseLock(); }
+      break;
+    }
+    case 'ucetni_oznamit': {
+      const v = odeslatOznameni();
+      const data = prehledUcetni_();
+      data.oznameniVysledek = v;
+      return data;
+    }
+  }
+  try { nactiZDisku_(false, 5); } catch (e) { /* ručně vložené soubory se zkusí příště (každých 15 min) */ }
+  return prehledUcetni_();
+}
+
+function prehledUcetni_() {
+  const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+  const tz = Session.getScriptTimeZone();
+  const pr = ss.getSheetByName(LIST_PRIJEM);
+  const zprac = dokladyProPrehled_(ss);
+  const doklady = [];
+  if (pr.getLastRow() > 1) {
+    const od = Math.max(2, pr.getLastRow() - 1999);
+    pr.getRange(od, 1, pr.getLastRow() - od + 1, PR_HLAVICKA.length).getValues().reverse().forEach(r => {
+      if (!r[PR.CAS - 1]) return;
+      const d = new Date(r[PR.CAS - 1]);
+      const z = zprac[String(r[PR.DOKLAD - 1])] || null;
+      doklady.push({
+        den: Utilities.formatDate(d, tz, 'yyyy-MM-dd'), cas: Utilities.formatDate(d, tz, 'H:mm'),
+        kdo: String(r[PR.KDO - 1]), doklad: r[PR.DOKLAD - 1], nazev: r[PR.NAZEV - 1], stran: r[PR.STRAN - 1],
+        url: (z && z.soubor) || r[PR.SOUBOR - 1], pozn: r[PR.POZN - 1], stav: r[PR.STAV - 1] || 'Hotovo', z,
+      });
+    });
+  }
+  let slozka = null;
+  try { const f = korenovaSlozka_(); slozka = { nazev: f.getName(), url: f.getUrl() }; } catch (e) { /* chybí */ }
+  const sh = ss.getSheetByName(LIST_ODESILATELE);
+  const emaily = emailyOdesilatelu_(ss);
+  return { doklady, slozka, mesice: mesicniSouhrn_(ss), oznameni: historieOznameni_(ss), emaily: Object.keys(emaily),
+    ai: !!prop_('GEMINI_KLIC', true), tabulka: sh ? ss.getUrl() : '' };
+}
+
+// ============================================================================
+// ODKAZY A SLOŽKY ODESÍLATELŮ
+// ============================================================================
+/** Odkaz do aplikace Odesílání: …/lenka/#s=<ID nasazení>[&d=<doména>]&k=<kód odesílatele> */
+function odkazOdesilatele_(kod) {
+  const m = /script\.google\.com\/(?:a\/macros\/([^\/]+)\/|macros\/)s\/([A-Za-z0-9_-]+)\/exec/.exec(adresaAplikace_());
+  if (!m || !kod) return '';
+  return ADRESA_APLIKACE + '?s=' + m[2] + (m[1] ? '&d=' + encodeURIComponent(m[1]) : '') + '&k=' + kod;
+}
+
+function novyKod_() { return Utilities.getUuid().replace(/-/g, ''); }
+
+function doplnRadek_(sh, radek) {
+  const jmeno = String(sh.getRange(radek, OD.JMENO).getValue()).trim();
+  if (!jmeno) return;
+  let kod = sh.getRange(radek, OD.KOD).getValue();
+  if (!kod) {
+    // Starší instalace: kód byl součástí odkazu ?k=…
+    kod = tokenZOdkazu_(sh.getRange(radek, OD.ODKAZ).getValue()) || novyKod_();
+    sh.getRange(radek, OD.KOD).setValue(kod);
+  }
+  sh.getRange(radek, OD.ODKAZ).setValue(odkazOdesilatele_(kod) || 'Odkaz vznikne po přihlášení do Správy');
+  if (!sh.getRange(radek, OD.SLOZKA).getValue()) {
+    const koren = korenovaSlozka_();
+    const nazev = jmeno.replace(/[\/\\]/g, '-');
+    const it = koren.getFoldersByName(nazev);
+    sh.getRange(radek, OD.SLOZKA).setValue((it.hasNext() ? it.next() : koren.createFolder(nazev)).getUrl());
+  }
+}
+
+function prepisOdkazy_() {
+  const sh = listOdesilatelu_();
+  if (sh.getLastRow() < 2) return;
+  sh.getRange(2, OD.JMENO, sh.getLastRow() - 1, 1).getValues().forEach((j, i) => {
+    if (String(j[0]).trim()) doplnRadek_(sh, i + 2);
+  });
+}
+
+function radekPodleKodu_(sh, kod) {
+  if (!/^[a-f0-9]{32}$/.test(kod || '') || sh.getLastRow() < 2) throw new Error('Odesílatel nenalezen.');
+  const i = sh.getRange(2, OD.KOD, sh.getLastRow() - 1, 1).getValues().findIndex(r => r[0] === kod);
+  if (i < 0) throw new Error('Odesílatel nenalezen.');
+  return i + 2;
+}
+
+function prvniVolnyRadek_(sh) {
+  const jmena = sh.getRange(1, OD.JMENO, sh.getMaxRows(), 1).getValues();
+  let r = jmena.length;
+  while (r > 1 && !String(jmena[r - 1][0]).trim()) r--;
+  if (r + 1 > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 50);
+  return r + 1;
+}
+
+// ============================================================================
+// NASTAVENÍ A ZALOŽENÍ LISTŮ
+// ============================================================================
+function cfg_() {
+  const mb = Number(PropertiesService.getScriptProperties().getProperty('MAX_MB'));
+  return { maxMb: mb >= 1 ? mb : VYCHOZI.MAX_VELIKOST_MB, pripony: VYCHOZI.POVOLENE_PRIPONY };
+}
+
+function adresaAplikace_() {
+  return PropertiesService.getScriptProperties().getProperty('WEB_APP_URL') || '';
+}
+
+function korenovaSlozka_() {
+  try { return DriveApp.getFolderById(prop_('ROOT_FOLDER_ID')); } catch (e) {
+    throw new Error('Složka pro doklady není dostupná. Zvolte ji ve Správě (Nastavení → Složka).');
+  }
+}
+
+function pripravListOdesilatelu_(ss) {
+  let od = ss.getSheetByName(LIST_ODESILATELE);
+  if (!od) {
+    od = ss.getSheets()[0];
+    if (od.getLastRow() > 0) od = ss.insertSheet(LIST_ODESILATELE, 0); else od.setName(LIST_ODESILATELE);
+    od.setFrozenRows(1);
+    od.getRange(2, OD.POSLEDNI, od.getMaxRows() - 1, 1).setNumberFormat('d.M.yyyy H:mm');
+    od.setColumnWidth(OD.JMENO, 200); od.setColumnWidth(OD.ODKAZ, 380); od.setColumnWidth(OD.SLOZKA, 250);
+  }
+  od.getRange(1, 1, 1, OD_HLAVICKA.length).setValues([OD_HLAVICKA])
+    .setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff');
+  return od;
+}
+
+function pripravListPrijem_(ss) {
+  let pr = ss.getSheetByName(LIST_PRIJEM);
+  if (!pr) {
+    pr = ss.insertSheet(LIST_PRIJEM);
+    pr.setFrozenRows(1);
+    pr.getRange(2, 1, pr.getMaxRows() - 1, 1).setNumberFormat('d.M.yyyy H:mm');
+  }
+  pr.getRange(1, 1, 1, PR_HLAVICKA.length).setValues([PR_HLAVICKA])
+    .setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff');
+  return pr;
+}
+
+function listOdesilatelu_() {
+  const sh = SpreadsheetApp.openById(prop_('SPREADSHEET_ID')).getSheetByName(LIST_ODESILATELE);
+  if (!sh) throw new Error('Chybí list „' + LIST_ODESILATELE + '“ – v Apps Script spusťte funkci „nastavit“.');
+  return sh;
+}
+
+function prop_(klic, volitelne) {
+  const v = PropertiesService.getScriptProperties().getProperty(klic);
+  if (!v && volitelne) return '';
+  if (!v) throw new Error('Chybí ' + klic + ' – v Apps Script spusťte funkci „nastavit“.');
+  return v;
+}
+
+function tokenZOdkazu_(odkaz) {
+  const m = /[?&#]k=([a-f0-9]{32})/.exec(String(odkaz || ''));
+  return m ? m[1] : '';
+}
