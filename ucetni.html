@@ -14,7 +14,11 @@
   <style>
     .karta { max-width: 1800px; }
     .rozdeleni { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-    .panel { position: sticky; top: 10px; height: calc(100vh - 20px); height: calc(100dvh - 20px); display: flex; flex-direction: column; border: 1px solid #e3e6ea; border-radius: 10px; padding: 8px; background: #fafbfc; }
+    html.pevne, html.pevne body { overflow: hidden; height: 100%; }
+    html.pevne .rozdeleni { align-items: stretch; }
+    html.pevne .levy { overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+    html.pevne .panel { position: static; height: auto; }
+    .panel { position: sticky; top: 10px; height: calc(100vh - 20px); height: calc(100dvh - 20px); overscroll-behavior: contain; display: flex; flex-direction: column; border: 1px solid #e3e6ea; border-radius: 10px; padding: 8px; background: #fafbfc; }
     .panel .lista { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
     .panel .lista b { flex: 1; }
     .panel .lista button, .panel .lista a { font: inherit; font-size: .82rem; padding: 5px 10px; border-radius: 7px; border: 0; background: var(--svetla); color: var(--modra); cursor: pointer; text-decoration: none; }
@@ -97,6 +101,7 @@
       <button data-zalozka="hotovost" class="aktivni">Hotovostní doklady</button>
       <button data-zalozka="faktury">Faktury <span id="pocetKontrola"></span></button>
       <button data-zalozka="zauctovane">Zaúčtované doklady</button>
+      <button data-zalozka="duplicity" id="zalDuplicity" hidden>Duplicity <span id="pocetDuplicit"></span></button>
       <button data-zalozka="mesice">Měsíce</button>
       <button data-zalozka="oznameni">Oznámení</button>
     </div>
@@ -120,7 +125,6 @@
           <option value="problem">⚠️ Jen problémové</option>
           <option value="ceka">Ještě nezpracované</option>
           <option value="vraceno">↩ Vrácené odesílatelům</option>
-          <option value="duplicita">Vyřazené duplicity</option>
         </select>
         <input type="search" id="hledat" placeholder="Hledat (číslo, dodavatel…)">
       </div>
@@ -130,6 +134,7 @@
       <p class="kdo" id="souhrn"></p>
       <button class="tlacitko vedlejsi male" id="export">⬇ Stáhnout výběr do Excelu (CSV)</button>
       <p class="rada" id="radaRezim"></p>
+      <button class="tlacitko vedlejsi male" id="smazatVse" hidden>🗑 Smazat trvale všechny zobrazené duplicity</button>
       <div id="seznam"></div>
       <div id="blokOznameni" hidden>
         <h2>Schváleno k proplacení, e-mail zatím neodešel</h2>
@@ -160,11 +165,12 @@ const p = parametry('lenka-ucetni');
 const $ = id => document.getElementById(id);
 const DRUH = { hotovost: 'Hotovost', faktura: 'Faktura', predpis: 'Předpis', jine: 'Jiné' };
 let data = null, vyber = [];
-const REZIMY = ['hotovost', 'faktury', 'zauctovane'];
+const REZIMY = ['hotovost', 'faktury', 'zauctovane', 'duplicity'];
 let rezim = 'hotovost';
 const RADY = {
   hotovost: 'Paragony a účtenky. Po zaúčtování do účetní knihy klepněte pod částkou na <b>Zaúčtovat?</b>, doklad se přesune do Zaúčtovaných.',
   faktury: 'Faktury, předpisy a smlouvy. Nejdřív <b>Schválit k proplacení</b> (odesílatel dostane e-mailem sestavu, denně kolem 15:00 nebo hned tlačítkem dole), po zaúčtování <b>Zaúčtovat?</b>.',
+  duplicity: 'Doklady vyřazené jako jisté duplicity (stejné číslo, dodavatel i částka). Nepočítají se do součtů. <b>Smazat trvale</b> je odstraní z evidence i z Disku.',
   zauctovane: 'Zaúčtované doklady jsou jen ke čtení. Změna přes <b>✎ Upravit</b>, omyl vrátíte tlačítkem <b>↶ Vrátit mezi nezaúčtované</b>.',
 };
 const otevrene = new Set();
@@ -189,9 +195,16 @@ if (!p.s || !p.u) {
     if (seznamovy) { rezim = z; vykresli(); }
     $('z-doklady').hidden = !seznamovy;
     ['mesice', 'oznameni'].forEach(x => { $('z-' + x).hidden = x !== z; });
+    prizpusobVysku();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') zavriNahled(); });
   $('export').onclick = exportCsv;
+  $('smazatVse').onclick = ev => {
+    const t = ev.target;
+    if (!t.dataset.potvrdit) { t.dataset.potvrdit = '1'; t.textContent = 'Opravdu smazat ' + vyber.length + ' duplicit z evidence i Disku? Klepněte znovu'; setTimeout(() => { delete t.dataset.potvrdit; t.textContent = '🗑 Smazat trvale všechny zobrazené duplicity'; }, 5000); return; }
+    volej('ucetni_smazat_duplicity', { doklady: vyber.map(d => d.doklad) }, t).then(ok => ok && toast('Duplicity smazány'));
+  };
+  window.addEventListener('resize', prizpusobVysku);
   $('oznamit').onclick = async ev => {
     const v = await volej('ucetni_oznamit', {}, ev.target);
     if (v && data.oznameniVysledek) {
@@ -202,7 +215,7 @@ if (!p.s || !p.u) {
   };
 }
 
-function zprava(typ, text) { const z = $('zprava'); z.className = typ ? 'zprava ' + typ : ''; z.textContent = text; }
+function zprava(typ, text) { const z = $('zprava'); z.className = typ ? 'zprava ' + typ : ''; z.textContent = text; if (typeof prizpusobVysku === 'function') requestAnimationFrame(prizpusobVysku); }
 
 var nacita = 0;
 async function volej(akce, extra, tlacitko) {
@@ -231,6 +244,8 @@ const czk = d => d.z && typeof d.z.castka === 'number' && (!d.z.mena || d.z.mena
 function vRezimu(d, r) {
   r = r || rezim;
   const z = d.z, zpracovany = z && (z.zpracovani === 'Hotovo' || z.zpracovani === 'Duplicita');
+  if ((r === 'duplicity') !== !!(z && z.zpracovani === 'Duplicita')) return false;
+  if (r === 'duplicity') return true;
   if (r === 'zauctovane') return !!(z && z.zauctovano);
   if (z && z.zauctovano) return false;
   if (!zpracovany) return true;
@@ -251,8 +266,6 @@ function filtruj() {
     if (den < od || den > doo) return false;
     if (kdo && d.kdo !== kdo) return false;
     if (!vRezimu(d)) return false;
-    const dup = d.z && d.z.zpracovani === 'Duplicita';
-    if ((druh === 'duplicita') !== !!dup) return false;   // duplicity jen ve filtru „Vyřazené duplicity“
     if (druh === 'vraceno' && !(d.z && d.z.vraceno)) return false;
     if (druh === 'problem' && !(d.z && d.z.zavaznost > 0)) return false;
     if (druh === 'ceka' && d.z && d.z.zpracovani === 'Hotovo') return false;
@@ -274,11 +287,14 @@ function vykresli() {
   const hot = vyber.filter(d => d.z && d.z.druh === 'hotovost').reduce((s, d) => s + czk(d), 0);
   const probl = vyber.filter(d => d.z && d.z.zavaznost > 0).length;
   $('souhrn').textContent = 'Dokladů: ' + vyber.length + ' · celkem ' + kc(celkem) + ' · z toho hotovost ' + kc(hot) + (probl ? ' · ⚠️ problémových: ' + probl : '');
-  const dupl = data.doklady.filter(d => d.z && d.z.zpracovani === 'Duplicita').length;
-  if (dupl && $('druh').value !== 'duplicita') $('souhrn').textContent += ' · vyřazených duplicit: ' + dupl + ' (filtr „Vyřazené duplicity“)';
+  const dupl = data.doklady.filter(d => d.z && d.z.zpracovani === 'Duplicita');
+  $('zalDuplicity').hidden = !dupl.length && rezim !== 'duplicity';
+  $('pocetDuplicit').textContent = dupl.length ? '(' + dupl.length + ')' : '';
+  $('smazatVse').hidden = rezim !== 'duplicity' || !vyber.length;
   if (data.ai === false) $('souhrn').textContent += ' · rozpoznávání dokladů zatím není zapnuté';
 
   $('radaRezim').innerHTML = RADY[rezim];
+  requestAnimationFrame(prizpusobVysku);
   $('blokOznameni').hidden = rezim !== 'faktury';
   const s = $('seznam'); s.innerHTML = '';
   let den = '';
@@ -319,8 +335,8 @@ function radekDokladu(d, bezCasu) {
     (z && z.upozorneni ? (z.zavaznost ? '<div class="up">⚠️ ' : '<div class="r2">ℹ️ ') + esc(z.upozorneni) + '</div>' : '') +
     (z && z.poznUcetni ? '<div class="r2">📝 ' + esc(z.poznUcetni) + '</div>' : '') +
     '<div class="akce"><button data-a="nahled">👁 Zobrazit</button>' +
-    (z && z.original && z.original !== z.soubor ? '<button data-a="original">Originál</button>' : '') +
-    (duplicita ? '<button data-a="neniduplicita">Není duplicita – vrátit mezi doklady</button>' : '') +
+    (duplicita && puvodni(d) ? '<button data-a="puvodni">👁 Původní doklad ' + esc(puvodni(d).doklad) + '</button>' : '') +
+    (duplicita ? '<button data-a="neniduplicita">Není duplicita</button><button class="vratit" data-a="smazat">🗑 Smazat trvale</button>' : '') +
     (zpracovano && !duplicita ? '<button data-a="upravit">' + (zauctovano ? '✎ Upravit' : 'Opravit údaje') + '</button>' : '') +
     (zauctovano ? '<button data-a="nezauctovat">↶ Vrátit mezi nezaúčtované</button>' : '') +
     (d.stav === 'Hotovo' && !duplicita && !zauctovano && !(z && z.vraceno) ? '<button class="vratit" data-a="vratit">↩ Vrátit odesílateli</button>' : '') +
@@ -329,7 +345,12 @@ function radekDokladu(d, bezCasu) {
   const na = (a, fn) => { const x = el.querySelector('[data-a=' + a + ']'); if (x) x.onclick = ev => { ev.stopPropagation(); fn(ev); }; return x; };
   el.onclick = e => { if (!e.target.closest('button, a, input, select, .uprava')) nahled(d, false); };
   na('nahled', () => nahled(d, false));
-  na('original', () => nahled(d, true));
+  na('puvodni', () => nahled(puvodni(d), false));
+  const sm = na('smazat', ev => {
+    const t = ev.target;
+    if (!t.dataset.potvrdit) { t.dataset.potvrdit = '1'; t.textContent = 'Opravdu smazat z evidence i Disku? Klepněte znovu'; setTimeout(() => { delete t.dataset.potvrdit; t.textContent = '🗑 Smazat trvale'; }, 5000); return; }
+    volej('ucetni_smazat_duplicity', { doklady: [d.doklad] }, t).then(ok => ok && toast('Duplicita smazána'));
+  });
   na('zauctovat', ev => volej('ucetni_zauctovat', { doklady: [d.doklad], ok: true }, ev.target).then(ok => ok && toast('Zaúčtováno – přesunuto do Zaúčtovaných')));
   na('nezauctovat', ev => volej('ucetni_zauctovat', { doklady: [d.doklad], ok: false }, ev.target));
   na('neniduplicita', ev => volej('ucetni_neniduplicita', { doklad: d.doklad }, ev.target).then(ok => ok && toast('Vráceno mezi doklady')));
@@ -416,6 +437,21 @@ function nahled(d, original) {
   ukaz(original && orig);
   vybrany = d.doklad; oznacVybrany();
 }
+/** Původní doklad, jehož je tento duplicitou (podle upozornění „… už je jako D00012“). */
+function puvodni(d) {
+  const m = /jako (D\d+)/.exec((d.z && d.z.upozorneni) || '');
+  return m ? data.doklady.find(x => x.doklad === m[1]) : null;
+}
+
+/** Na širokém displeji: seznam i náhled mají vlastní rolování, stránka sama neroluje
+ *  (dorolování náhledu na konec tak neposune seznam). */
+function prizpusobVysku() {
+  const r = $('z-doklady'), panel = $('panel');
+  const pevne = !r.hidden && getComputedStyle(panel).display !== 'none';
+  document.documentElement.classList.toggle('pevne', pevne);
+  r.style.height = pevne ? Math.max(300, innerHeight - r.getBoundingClientRect().top - window.scrollY * 0 - 14) + 'px' : '';
+}
+
 function oznacVybrany() {
   document.querySelectorAll('#seznam .dok').forEach(x => x.classList.toggle('vybrany', x.querySelector('.n') && x.querySelector('.n').textContent === vybrany));
 }

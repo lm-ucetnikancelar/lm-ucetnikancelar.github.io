@@ -918,3 +918,29 @@ function nastavZauctovani_(doklady, ok) {
   rozsah.setValues(hodnoty);
   return n;
 }
+
+/** Účetní: vyřazené duplicity trvale smaže z evidence (listy) i z Disku. Jiné doklady nesmaže. */
+function smazatDuplicity_(doklady) {
+  const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+  const dk = pripravListDoklady_(ss);
+  if (dk.getLastRow() < 2) return 0;
+  const hledane = new Set((doklady || []).map(String));
+  const data = dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length).getValues();
+  const smazat = [];
+  data.forEach((r, i) => { if (hledane.has(String(r[DK.DOKLAD - 1])) && r[DK.STAV - 1] === 'Duplicita') smazat.push({ i, r }); });
+  const auth = { method: 'delete', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } };
+  smazat.forEach(({ r }) => {
+    [r[DK.SOUBOR - 1], r[DK.ORIGINAL - 1]].map(idZOdkazu_).filter((id, k, a) => id && a.indexOf(id) === k)
+      .forEach(id => UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '?supportsAllDrives=true', auth));
+  });
+  const cisla = new Set(smazat.map(x => String(x.r[DK.DOKLAD - 1])));
+  smazat.map(x => x.i + 2).sort((a, b) => b - a).forEach(radek => dk.deleteRow(radek));
+  [[LIST_PRIJEM, PR.DOKLAD], [LIST_POLOZKY, 1]].forEach(([nazev, sloupec]) => {
+    const sh = ss.getSheetByName(nazev);
+    if (!sh || sh.getLastRow() < 2) return;
+    sh.getRange(2, sloupec, sh.getLastRow() - 1, 1).getValues()
+      .map((v, i) => cisla.has(String(v[0])) ? i + 2 : 0).filter(Boolean).sort((a, b) => b - a)
+      .forEach(radek => sh.deleteRow(radek));
+  });
+  return smazat.length;
+}
