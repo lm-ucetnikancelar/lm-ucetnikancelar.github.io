@@ -129,7 +129,7 @@ function aktualizovat_(jenPriZmene) {
     if (r.getResponseCode() !== 200) {
       let z = text; try { z = JSON.parse(text).error.message; } catch (e) { /* text */ }
       if (/has not been used|is disabled|User has not enabled the Apps Script API/i.test(z)) {
-        throw new Error('Zapněte Apps Script API: https://script.google.com/home/usersettings → Google Apps Script API → Zapnuto. Pak zkuste znovu.');
+        throw new Error('Zapněte Apps Script API: https://script.google.com/home/usersettings → Google Apps Script API → Zapnuto. Pak zkuste znovu. (Google: ' + String(z).slice(0, 300) + ')');
       }
       throw new Error('Apps Script API ' + r.getResponseCode() + ': ' + String(z).slice(0, 200));
     }
