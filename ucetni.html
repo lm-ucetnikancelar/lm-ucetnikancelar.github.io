@@ -122,14 +122,14 @@
           <option value="faktura">Faktury</option>
           <option value="predpis">Předpisy</option>
           <option value="jine">Jiné</option>
-          <option value="problem">⚠️ Jen problémové</option>
+          <option value="problem" class="jenKontrola">⚠️ Jen problémové</option>
           <option value="ceka">Ještě nezpracované</option>
           <option value="vraceno">↩ Vrácené odesílatelům</option>
         </select>
         <input type="search" id="hledat" placeholder="Hledat (číslo, dodavatel…)">
       </div>
       <div class="legenda">
-        <span style="--b:#d1453b">nečitelné / chybí údaj</span><span style="--b:#e8a33a">ověřit (nejistota, duplicita…)</span><span style="--b:#3c9a52">schváleno k proplacení</span>
+        <span class="jenKontrola" style="--b:#d1453b">nečitelné / chybí údaj</span><span class="jenKontrola" style="--b:#e8a33a">ověřit (nejistota, duplicita…)</span><span style="--b:#3c9a52">schváleno k proplacení</span>
       </div>
       <p class="kdo" id="souhrn"></p>
       <button class="tlacitko vedlejsi male" id="export">⬇ Stáhnout výběr do Excelu (CSV)</button>
@@ -285,7 +285,7 @@ function vykresli() {
   vyber = filtruj();
   const celkem = vyber.reduce((s, d) => s + czk(d), 0);
   const hot = vyber.filter(d => d.z && d.z.druh === 'hotovost').reduce((s, d) => s + czk(d), 0);
-  const probl = vyber.filter(d => d.z && d.z.zavaznost > 0).length;
+  const probl = rezim === 'zauctovane' ? 0 : vyber.filter(d => d.z && d.z.zavaznost > 0).length;
   $('souhrn').textContent = 'Dokladů: ' + vyber.length + ' · celkem ' + kc(celkem) + ' · z toho hotovost ' + kc(hot) + (probl ? ' · ⚠️ problémových: ' + probl : '');
   const dupl = data.doklady.filter(d => d.z && d.z.zpracovani === 'Duplicita');
   $('zalDuplicity').hidden = !dupl.length && rezim !== 'duplicity';
@@ -294,6 +294,7 @@ function vykresli() {
   if (data.ai === false) $('souhrn').textContent += ' · rozpoznávání dokladů zatím není zapnuté';
 
   $('radaRezim').innerHTML = RADY[rezim];
+  document.querySelectorAll('.jenKontrola').forEach(x => { x.style.display = rezim === 'zauctovane' ? 'none' : ''; });   // zaúčtované už kontrolou prošly
   requestAnimationFrame(prizpusobVysku);
   $('blokOznameni').hidden = rezim !== 'faktury';
   const s = $('seznam'); s.innerHTML = '';
@@ -312,7 +313,7 @@ function radekDokladu(d, bezCasu) {
   const duplicita = !!(z && z.zpracovani === 'Duplicita');
   const zpracovano = z && (z.zpracovani === 'Hotovo' || duplicita);
   const zauctovano = !!(z && z.zauctovano);
-  el.className = 'dok' + (duplicita ? ' dup' : (z && z.zavaznost ? ' z' + z.zavaznost : '') + (z && z.kontrola ? ' ok' : '')) + (vybrany === d.doklad ? ' vybrany' : '');
+  el.className = 'dok' + (duplicita ? ' dup' : (z && z.zavaznost && !zauctovano ? ' z' + z.zavaznost : '') + (z && z.kontrola ? ' ok' : '')) + (vybrany === d.doklad ? ' vybrany' : '');
   const stitek = duplicita ? '<span class="stitek duplicita">Duplicita</span>'
     : zpracovano ? '<span class="stitek ' + z.druh + '">' + esc(DRUH[z.druh] || 'Jiné') + '</span>' + (z.vraceno ? ' <span class="stitek vraceno">↩ Vráceno</span>' : '')
     : '<span class="stitek ceka">' + (d.stav !== 'Hotovo' ? esc(d.stav) : z && /^Chyba/.test(z.zpracovani) ? 'Nezpracováno' : 'Zpracovává se') + '</span>';
@@ -332,7 +333,7 @@ function radekDokladu(d, bezCasu) {
     (zpracovano ? '<div class="r2">' + [z.datum ? 'ze dne ' + dt(z.datum) : '', z.splatnost && z.druh !== 'hotovost' ? 'splatnost ' + dt(z.splatnost) : '',
       z.cislo ? 'č. ' + esc(z.cislo) : '', z.popis ? esc(z.popis) : '', z.uhrada ? esc(z.uhrada) : ''].filter(Boolean).join(' · ') + '</div>' : '') +
     (d.pozn ? '<div class="r2">💬 ' + esc(d.pozn) + '</div>' : '') +
-    (z && z.upozorneni ? (z.zavaznost ? '<div class="up">⚠️ ' : '<div class="r2">ℹ️ ') + esc(z.upozorneni) + '</div>' : '') +
+    (z && z.upozorneni && !zauctovano ? (z.zavaznost ? '<div class="up">⚠️ ' : '<div class="r2">ℹ️ ') + esc(z.upozorneni) + '</div>' : '') +
     (z && z.poznUcetni ? '<div class="r2">📝 ' + esc(z.poznUcetni) + '</div>' : '') +
     '<div class="akce"><button data-a="nahled">👁 Zobrazit</button>' +
     (duplicita && puvodni(d) ? '<button data-a="puvodni">👁 Původní doklad ' + esc(puvodni(d).doklad) + '</button>' : '') +
