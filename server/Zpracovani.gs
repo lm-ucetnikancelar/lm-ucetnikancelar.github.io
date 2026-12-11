@@ -53,7 +53,7 @@ async function zpracovatDoklady() {
     const dk = pripravListDoklady_(ss);
     try { nactiZDisku_(); } catch (e) { /* ručně vložené soubory se zkusí příště */ }
     prevezmiZPrijmu_(ss, dk);
-    try { proveritDuplicity_(ss); } catch (e) { /* zkusí se příště */ }
+    kontrolaDuplicit_(ss);
     const klic = prop_('GEMINI_KLIC', true);
     if (!klic) { prepocitejMesice_(ss); return; }
 
@@ -95,7 +95,7 @@ async function zpracovatDoklady() {
       }
     }
     if (zmena) prepocitejMesice_(ss);
-    if (zmena) try { proveritDuplicity_(ss); } catch (e) { /* zkusí se příště */ }
+    if (zmena) kontrolaDuplicit_(ss);
   } finally {
     cache.remove('zpracovani_bezi');
   }
@@ -460,6 +460,17 @@ function otiskSouboru_(id) {
 }
 
 /** Projde všechny zpracované doklady a vyřadí pozdější kopie (i těch zpracovaných dřív, než kontrola existovala). */
+/** Spustí kontrolu duplicit a výsledek (nebo chybu) uloží, aby byl vidět v přehledu účetní. */
+function kontrolaDuplicit_(ss) {
+  const cas = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'd. M. H:mm');
+  try {
+    const n = proveritDuplicity_(ss);
+    PropertiesService.getScriptProperties().setProperty('DUPLICITY_STAV', cas + ' OK' + (n ? ', vyřazeno ' + n : ''));
+  } catch (e) {
+    PropertiesService.getScriptProperties().setProperty('DUPLICITY_STAV', cas + ' CHYBA: ' + String(e && e.message || e).slice(0, 200));
+  }
+}
+
 function proveritDuplicity_(ss) {
   const dk = pripravListDoklady_(ss);
   if (dk.getLastRow() < 2) return 0;
@@ -1093,6 +1104,6 @@ function migrace_(ss) {
     if (zmena) { rozsah.setValues(data); prepocitejMesice_(ss); }
   }
   props.setProperty('MIGRACE', '1');
-  proveritDuplicity_(ss);   // zpětná kontrola duplicit (i dokladů zpracovaných před novou kontrolou)
+  kontrolaDuplicit_(ss);   // zpětná kontrola duplicit (i dokladů zpracovaných před novou kontrolou)
   props.setProperty('MIGRACE', '2');
 }

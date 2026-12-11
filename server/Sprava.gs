@@ -389,7 +389,7 @@ function apiUcetni_(p) {
 function prehledUcetni_() {
   const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
   try { migrace_(ss); } catch (e) { /* zkusí se příště */ }
-  try { proveritDuplicity_(ss); } catch (e) { /* zkusí se příště */ }
+  kontrolaDuplicit_(ss);
   const tz = Session.getScriptTimeZone();
   const pr = ss.getSheetByName(LIST_PRIJEM);
   const zprac = dokladyProPrehled_(ss);
@@ -412,7 +412,8 @@ function prehledUcetni_() {
   const sh = ss.getSheetByName(LIST_ODESILATELE);
   const emaily = emailyOdesilatelu_(ss);
   return { doklady, slozka, mesice: mesicniSouhrn_(ss), oznameni: historieOznameni_(ss), emaily: Object.keys(emaily),
-    ai: !!prop_('GEMINI_KLIC', true), tabulka: sh ? ss.getUrl() : '' };
+    ai: !!prop_('GEMINI_KLIC', true), tabulka: sh ? ss.getUrl() : '',
+    server: { verze: prop_('POSLEDNI_AKTUALIZACE', true) || '', duplicity: prop_('DUPLICITY_STAV', true) || '' } };
 }
 
 // ============================================================================
