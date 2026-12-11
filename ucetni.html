@@ -64,6 +64,7 @@
         <button class="tlacitko hlavni male" id="obnovit">↻ Obnovit</button>
       </div>
     </div>
+    <div id="zprava"></div>
     <div class="zalozky">
       <button data-zalozka="doklady" class="aktivni">Doklady</button>
       <button data-zalozka="kontrola">Ke kontrole <span id="pocetKontrola"></span></button>
@@ -116,7 +117,6 @@
       <div id="oznameni"></div>
     </div>
 
-    <div id="zprava"></div>
     <details class="plocha" id="plocha"></details>
   </div>
 </div>
@@ -138,8 +138,8 @@ if (!p.s || !p.u) {
   const odkaz = location.origin + location.pathname + '?s=' + p.s + (p.d ? '&d=' + p.d : '') + '&u=' + p.u;
   if (!location.search && history.replaceState) history.replaceState(null, '', odkaz);
   navodPlocha($('plocha'), odkaz, 'lenka-ucetni-plocha-skryt');
-  try { data = JSON.parse(localStorage.getItem('lenka-ucetni-data')); } catch (e) { data = null; }
-  if (data) vykresli();
+  try { data = JSON.parse(localStorage.getItem('lenka-ucetni-data')); if (data) vykresli(); } catch (e) { data = null; }
+  window.addEventListener('error', e => zprava('chyba', 'Chyba zobrazení: ' + e.message));
   volej('ucetni_prehled');
   $('obnovit').onclick = () => volej('ucetni_prehled', {}, $('obnovit'));
   ['obdobi', 'kdo', 'druh', 'hledat'].forEach(id => $(id).addEventListener('input', vykresli));
@@ -161,18 +161,23 @@ if (!p.s || !p.u) {
 
 function zprava(typ, text) { const z = $('zprava'); z.className = typ ? 'zprava ' + typ : ''; z.textContent = text; }
 
+var nacita = 0;
 async function volej(akce, extra, tlacitko) {
   if (tlacitko) tlacitko.disabled = true;
+  if (!nacita++ && !data) zprava('info', 'Načítám doklady ze serveru…');
+  const pomalu = setTimeout(() => zprava('info', 'Server odpovídá pomalu, čekám…'), 20000);
   try {
-    data = await api(p, Object.assign({ akce, u: p.u }, extra || {}));
-    localStorage.setItem('lenka-ucetni-data', JSON.stringify(data));
+    const nova = await Promise.race([api(p, Object.assign({ akce, u: p.u }, extra || {})),
+      new Promise((_, ne) => setTimeout(() => ne(new Error('Server neodpověděl do 90 s. Zkuste ↻ Obnovit.')), 90000))]);
+    data = nova;
+    try { localStorage.setItem('lenka-ucetni-data', JSON.stringify(data)); } catch (e) { /* plná paměť nevadí */ }
     zprava('', '');
     vykresli();
     return true;
   } catch (e) {
-    zprava('chyba', e.message);
+    zprava('chyba', e.message || String(e));
     return false;
-  } finally { if (tlacitko) tlacitko.disabled = false; }
+  } finally { clearTimeout(pomalu); nacita--; if (tlacitko) tlacitko.disabled = false; }
 }
 
 const kc = n => typeof n === 'number' ? n.toLocaleString('cs-CZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' Kč' : '';
