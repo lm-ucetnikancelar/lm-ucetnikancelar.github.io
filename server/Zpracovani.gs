@@ -23,12 +23,12 @@ const LIST_OZNAMENI = 'Oznámení';
 const DK = {
   DOKLAD: 1, PRIJATO: 2, KDO: 3, DRUH: 4, DATUM: 5, SPLATNOST: 6, DODAVATEL: 7, ICO: 8, CISLO: 9, VS: 10,
   POPIS: 11, CASTKA: 12, MENA: 13, UHRADA: 14, CITELNOST: 15, UPOZORNENI: 16, KONTROLA: 17, KONTROLA_DNE: 18,
-  OZNAMENO: 19, SOUBOR: 20, ORIGINAL: 21, POZN_ODES: 22, POZN_UCETNI: 23, STAV: 24, POKUSY: 25, ZAVAZNOST: 26, ZAUCTOVANO: 27,
+  OZNAMENO: 19, SOUBOR: 20, ORIGINAL: 21, POZN_ODES: 22, POZN_UCETNI: 23, STAV: 24, POKUSY: 25, ZAVAZNOST: 26, ZAUCTOVANO: 27, OTISK: 28, NENI_DUP: 29,
 };
 const DK_HLAVICKA = ['Doklad', 'Přijato', 'Odesílatel', 'Druh', 'Datum dokladu', 'Splatnost', 'Dodavatel', 'IČO',
   'Číslo dokladu', 'Var. symbol', 'Popis', 'Částka vč. DPH', 'Měna', 'Úhrada', 'Čitelnost', 'Upozornění', 'Kontrola',
   'Zkontrolováno dne', 'Oznámeno odesílateli', 'Soubor (upravený)', 'Originál', 'Poznámka odesílatele',
-  'Poznámka účetní', 'Stav zpracování', 'Pokusy', 'Závažnost', 'Zaúčtováno'];
+  'Poznámka účetní', 'Stav zpracování', 'Pokusy', 'Závažnost', 'Zaúčtováno', 'Otisk souboru', 'Není duplicita'];
 const DRUHY = { hotovost: 'Hotovost', faktura: 'Faktura', predpis: 'Předpis', jine: 'Jiné' };
 const UHRADY = { hotove: 'Hotově', kartou: 'Kartou', prevodem: 'Převodem', neuvedeno: '' };
 const CITELNOST = { dobra: 'Dobrá', zhorsena: 'Zhoršená', spatna: 'Špatná' };
@@ -195,6 +195,8 @@ async function zpracujDoklad_(ss, dk, radek, data, klic) {
   }
 
   const v = rozpoznejDoklad_(vstup, klic);
+  v.otisk = otiskSouboru_(id);
+  r[DK.OTISK - 1] = v.otisk;
   const kontroly = kontrolaDokladu_(v, data, radek - 2);
   const prev = String(r[DK.UPOZORNENI - 1] || '');
   if (prev && prev.indexOf('Nezpracováno') !== 0) kontroly.texty.unshift(prev);
@@ -395,24 +397,111 @@ function kontrolaDokladu_(v, data, index) {
 }
 
 function najdiDuplicitu_(v, data, index) {
-  if (typeof v.castka !== 'number') return null;
-  const datum = datumZTextu_(v.datum);
-  const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9á-ž]/g, '');
-  const ico = String(v.ico || '').replace(/\D/g, ''), dod = norm(v.dodavatel), cislo = norm(v.cislo);
+  const a = udajeProDuplicitu_({ castka: v.castka, datum: datumZTextu_(v.datum), ico: v.ico, dodavatel: v.dodavatel, cislo: v.cislo, otisk: v.otisk });
+  let mozna = null;
   for (let i = 0; i < data.length; i++) {
     if (i === index) continue;
     const r = data[i];
-    if (String(r[DK.STAV - 1]) !== 'Hotovo' || typeof r[DK.CASTKA - 1] !== 'number') continue;
-    if (Math.abs(r[DK.CASTKA - 1] - v.castka) > 0.01) continue;
-    const stejneCislo = cislo && norm(r[DK.CISLO - 1]) === cislo;
-    const stejnyDodavatel = (ico && String(r[DK.ICO - 1]) === ico) || (dod && norm(r[DK.DODAVATEL - 1]) === dod);
-    const rd = r[DK.DATUM - 1] instanceof Date ? r[DK.DATUM - 1] : null;
-    const stejneDatum = datum && rd && Math.abs(rd.getTime() - datum.getTime()) < 864e5;
-    // Jistá duplicita = stejné číslo dokladu, dodavatel i částka (vyřadí se). Jen stejný dodavatel, den a částka = možná (označí se).
-    if (stejneCislo && stejnyDodavatel) return { doklad: String(r[DK.DOKLAD - 1]), jista: true };
-    if (stejnyDodavatel && stejneDatum) return { doklad: String(r[DK.DOKLAD - 1]), jista: false };
+    if (String(r[DK.STAV - 1]) !== 'Hotovo') continue;
+    const vysledek = porovnejDoklady_(a, udajeZRadku_(r));
+    if (vysledek === 'jista') return { doklad: String(r[DK.DOKLAD - 1]), jista: true };
+    if (vysledek === 'mozna' && !mozna) mozna = { doklad: String(r[DK.DOKLAD - 1]), jista: false };
   }
+  return mozna;
+}
+
+function udajeZRadku_(r) {
+  return udajeProDuplicitu_({ castka: r[DK.CASTKA - 1], datum: r[DK.DATUM - 1] instanceof Date ? r[DK.DATUM - 1] : null,
+    ico: r[DK.ICO - 1], dodavatel: r[DK.DODAVATEL - 1], cislo: r[DK.CISLO - 1], otisk: r[DK.OTISK - 1] });
+}
+
+/** Normalizované údaje: bez diakritiky, mezer, právních forem a úvodních nul – drobné rozdíly ve čtení AI nevadí. */
+function udajeProDuplicitu_(u) {
+  const bez = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const dod = bez(u.dodavatel).replace(/\b(s\s*\.?\s*r\s*\.?\s*o|spol|a\s*\.?\s*s|v\s*\.?\s*o\s*\.?\s*s|k\s*\.?\s*s|z\s*\.?\s*s|o\s*\.?\s*p\s*\.?\s*s|se|cz|czech republic|ceska republika)\b\.?/g, ' ')
+    .replace(/[^a-z0-9]/g, '');
+  const cislo = bez(u.cislo).replace(/[^a-z0-9]/g, '');
+  return {
+    castka: typeof u.castka === 'number' ? Math.round(u.castka * 100) / 100 : null,
+    den: u.datum instanceof Date ? Math.floor((u.datum.getTime() + 43200000) / 864e5) : null,
+    ico: String(u.ico || '').replace(/\D/g, '').replace(/^0+/, ''),
+    dod,
+    cislo,
+    cisliceCisla: cislo.replace(/\D/g, '').replace(/^0+/, ''),
+    otisk: String(u.otisk || ''),
+  };
+}
+
+/** 'jista' = stejný doklad (vyřadí se), 'mozna' = podezřelý (jen se označí), null = různé doklady. */
+function porovnejDoklady_(a, b) {
+  if (a.otisk && a.otisk === b.otisk) return 'jista';                       // úplně stejný soubor
+  if (a.castka === null || b.castka === null || Math.abs(a.castka - b.castka) > 0.01) return null;
+  const dodavatel = (a.ico && a.ico === b.ico) ||
+    (a.dod.length >= 3 && b.dod.length >= 3 && (a.dod === b.dod || a.dod.indexOf(b.dod) >= 0 || b.dod.indexOf(a.dod) >= 0));
+  const cislo = (a.cislo && a.cislo === b.cislo) || (a.cisliceCisla.length >= 3 && a.cisliceCisla === b.cisliceCisla);
+  const jinaCisla = a.cislo && b.cislo && !cislo;
+  const den = a.den !== null && b.den !== null && Math.abs(a.den - b.den) <= 1;
+  if (cislo && (dodavatel || den)) return 'jista';                            // stejné číslo + částka + (dodavatel nebo den)
+  if (dodavatel && den && !jinaCisla) return 'jista';                         // stejný dodavatel, den, částka; číslo chybí
+  if (dodavatel && den) return 'mozna';                                       // liší se jen číslo – možná dvě stejné útraty
+  if (cislo) return 'mozna';
   return null;
+}
+
+/** MD5 otisk původního souboru z Disku (bez stahování). */
+function otiskSouboru_(id) {
+  try {
+    const odp = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '?fields=md5Checksum&supportsAllDrives=true',
+      { muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } });
+    return odp.getResponseCode() === 200 ? String(JSON.parse(odp.getContentText()).md5Checksum || '') : '';
+  } catch (e) { return ''; }
+}
+
+/** Projde všechny zpracované doklady a vyřadí pozdější kopie (i těch zpracovaných dřív, než kontrola existovala). */
+function proveritDuplicity_(ss) {
+  const dk = pripravListDoklady_(ss);
+  if (dk.getLastRow() < 2) return 0;
+  const rozsah = dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length);
+  const data = rozsah.getValues();
+  let zmena = false, vyrazeno = 0;
+  data.forEach(r => {
+    if (r[DK.OTISK - 1] || !r[DK.DOKLAD - 1] || ['Hotovo', 'Duplicita'].indexOf(String(r[DK.STAV - 1])) < 0) return;
+    const id = idZOdkazu_(r[DK.ORIGINAL - 1]);
+    if (id) { r[DK.OTISK - 1] = otiskSouboru_(id); zmena = zmena || !!r[DK.OTISK - 1]; }
+  });
+  const udaje = data.map(udajeZRadku_);
+  let cil = null;
+  data.forEach((r, j) => {
+    if (String(r[DK.STAV - 1]) !== 'Hotovo' || r[DK.NENI_DUP - 1] || r[DK.ZAUCTOVANO - 1]) return;
+    let mozna = '';
+    for (let i = 0; i < j; i++) {
+      if (String(data[i][DK.STAV - 1]) !== 'Hotovo') continue;
+      const v = porovnejDoklady_(udaje[j], udaje[i]);
+      const puvodni = String(data[i][DK.DOKLAD - 1]);
+      if (v === 'jista') {
+        const texty = String(r[DK.UPOZORNENI - 1] || '').split('; ').filter(t => t && t.indexOf('Možná duplicita') !== 0);
+        texty.push('Duplicita – stejný doklad už je jako ' + puvodni + ', vyřazeno do složky Duplicity');
+        r[DK.UPOZORNENI - 1] = texty.join('; ');
+        r[DK.STAV - 1] = 'Duplicita';
+        r[DK.ZAVAZNOST - 1] = Math.max(1, Number(r[DK.ZAVAZNOST - 1]) || 0);
+        try {
+          cil = cil || slozkaDuplicit_();
+          [r[DK.SOUBOR - 1], r[DK.ORIGINAL - 1]].map(idZOdkazu_).filter((x, k, a) => x && a.indexOf(x) === k)
+            .forEach(x => DriveApp.getFileById(x).moveTo(cil));
+        } catch (e) { /* doklad je vyřazen i tak */ }
+        vyrazeno++; zmena = true; mozna = '';
+        return;
+      }
+      if (v === 'mozna' && !mozna) mozna = puvodni;
+    }
+    if (mozna && String(r[DK.UPOZORNENI - 1] || '').indexOf('uplicit') < 0) {
+      r[DK.UPOZORNENI - 1] = [r[DK.UPOZORNENI - 1], 'Možná duplicita s ' + mozna].filter(Boolean).join('; ');
+      r[DK.ZAVAZNOST - 1] = Math.max(1, Number(r[DK.ZAVAZNOST - 1]) || 0);
+      zmena = true;
+    }
+  });
+  if (zmena) { rozsah.setValues(data); prepocitejMesice_(ss); }
+  return vyrazeno;
 }
 
 // ============================================================================
@@ -889,7 +978,8 @@ function neniDuplicita_(p) {
   [r[DK.SOUBOR - 1], r[DK.ORIGINAL - 1]].map(idZOdkazu_).filter((id, i, a) => id && a.indexOf(id) === i)
     .forEach(id => { try { DriveApp.getFileById(id).moveTo(cil); } catch (e) { /* nevadí */ } });
   r[DK.STAV - 1] = 'Hotovo';
-  r[DK.UPOZORNENI - 1] = String(r[DK.UPOZORNENI - 1]).split('; ').filter(t => t.indexOf('Duplicita') !== 0).join('; ');
+  r[DK.NENI_DUP - 1] = new Date();
+  r[DK.UPOZORNENI - 1] = String(r[DK.UPOZORNENI - 1]).split('; ').filter(t => t.indexOf('Duplicita') !== 0 && t.indexOf('Možná duplicita') !== 0).join('; ');
   r[DK.ZAVAZNOST - 1] = 0;
   dk.getRange(radek, 1, 1, DK_HLAVICKA.length).setValues([r]);
   prepocitejMesice_(ss);
@@ -948,9 +1038,10 @@ function smazatDuplicity_(doklady) {
 /** Jednorázové opravy starších záznamů (spustí se samy při prvním otevření přehledu po aktualizaci). */
 function migrace_(ss) {
   const props = PropertiesService.getScriptProperties();
-  if (props.getProperty('MIGRACE') === '1') return;
+  const verze = Number(props.getProperty('MIGRACE') || 0);
+  if (verze >= 2) return;
   const dk = pripravListDoklady_(ss);
-  if (dk.getLastRow() > 1) {
+  if (verze < 1 && dk.getLastRow() > 1) {
     const rozsah = dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length);
     const data = rozsah.getValues();
     let zmena = false;
@@ -970,4 +1061,6 @@ function migrace_(ss) {
     if (zmena) { rozsah.setValues(data); prepocitejMesice_(ss); }
   }
   props.setProperty('MIGRACE', '1');
+  proveritDuplicity_(ss);   // zpětná kontrola duplicit (i dokladů zpracovaných před novou kontrolou)
+  props.setProperty('MIGRACE', '2');
 }
