@@ -69,88 +69,14 @@ function nastavit() {
 }
 
 // ============================================================================
-// AKTUALIZACE SERVERU Z GITHUBU – spustit z editoru „aktualizovat“, nebo Správa → Nastavení
-// Stáhne aktuální soubory z https://lm-ucetnikancelar.github.io/server/, přepíše jimi tento
-// projekt (Apps Script API), vytvoří novou verzi a přepne na ni webovou aplikaci (adresa /exec zůstává).
-// Jednou je potřeba zapnout Apps Script API: https://script.google.com/home/usersettings
-// Po prvním spuštění se založí časovač: každých 15 minut sám zkontroluje GitHub a při změně aktualizuje.
+// AKTUALIZACE SERVERU: ručně – obsah souborů z
+// https://raw.githubusercontent.com/lm-ucetnikancelar/lm-ucetnikancelar.github.io/main/server/<soubor>.gs
+// vložit do editoru, uložit, Implementovat → Spravovat implementace → ✎ → Nová verze.
 // ============================================================================
-const ADRESA_SERVERU = ADRESA_APLIKACE + 'server/';
-
-function aktualizovat() {
-  const v = aktualizovat_();
-  Logger.log(v.text);
-}
-
-/** Časovač (každých 15 min): když je na GitHubu jiný kód, než naposledy nahraný, sám aktualizuje. */
+/** Samoaktualizace zrušena (11. 12. 2026) – server se aktualizuje ručním vložením souborů.
+ *  Starý 15minutový časovač, pokud existuje, se při prvním spuštění sám smaže. */
 function kontrolaAktualizace() {
-  try {
-    const v = aktualizovat_(true);
-    if (v.zmena) Logger.log(v.text);
-  } catch (e) {
-    PropertiesService.getScriptProperties().setProperty('POSLEDNI_AKTUALIZACE', 'CHYBA automatické aktualizace ' +
-      Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'd. M. H:mm') + ': ' + String(e.message || e).slice(0, 200));
-  }
-}
-
-function zalozCasovacAktualizace_() {
-  if (ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'kontrolaAktualizace')) return;
-  ScriptApp.newTrigger('kontrolaAktualizace').timeBased().everyMinutes(15).create();
-}
-
-function aktualizovat_(jenPriZmene) {
-  const t = '?t=' + Date.now();   // obejít mezipaměť GitHub Pages
-  const stahni = nazev => {
-    const r = UrlFetchApp.fetch(ADRESA_SERVERU + nazev + t, { muteHttpExceptions: true });
-    if (r.getResponseCode() !== 200) throw new Error('Soubor ' + nazev + ' nejde stáhnout z GitHubu (' + r.getResponseCode() + ').');
-    return r.getContentText();
-  };
-  const seznam = JSON.parse(stahni('soubory.json'));
-  const files = seznam.map(nazev => {
-    const zdroj = stahni(nazev);
-    if (zdroj.length < 20) throw new Error('Soubor ' + nazev + ' je prázdný, aktualizace zrušena.');
-    const json = /\.json$/.test(nazev);
-    if (json) JSON.parse(zdroj);   // kontrola, že manifest je platný
-    return { name: nazev.replace(/\.(gs|json)$/, ''), type: json ? 'JSON' : 'SERVER_JS', source: zdroj };
-  });
-  if (!files.some(f => f.name === 'appsscript')) throw new Error('Chybí appsscript.json, aktualizace zrušena.');
-  const otisk = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,
-    files.map(f => f.name + '\n' + f.source).join('\n---\n'), Utilities.Charset.UTF_8));
-  const props = PropertiesService.getScriptProperties();
-  if (jenPriZmene && props.getProperty('OTISK_KODU') === otisk) return { zmena: false, text: 'Bez změny.' };
-
-  const id = ScriptApp.getScriptId();
-  const api = (metoda, cesta, telo) => {
-    const r = UrlFetchApp.fetch('https://script.googleapis.com/v1/projects/' + id + cesta, {
-      method: metoda, contentType: 'application/json', muteHttpExceptions: true,
-      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
-      payload: telo ? JSON.stringify(telo) : undefined });
-    const text = r.getContentText();
-    if (r.getResponseCode() !== 200) {
-      let z = text; try { z = JSON.parse(text).error.message; } catch (e) { /* text */ }
-      if (/has not been used|is disabled|User has not enabled the Apps Script API/i.test(z)) {
-        throw new Error('Zapněte Apps Script API: https://script.google.com/home/usersettings → Google Apps Script API → Zapnuto. Pak zkuste znovu. (Google: ' + String(z).slice(0, 300) + ')');
-      }
-      throw new Error('Apps Script API ' + r.getResponseCode() + ': ' + String(z).slice(0, 200));
-    }
-    return JSON.parse(text || '{}');
-  };
-
-  api('put', '/content', { files });
-  const popis = 'Aktualizace ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'd. M. yyyy H:mm');
-  const verze = api('post', '/versions', { description: popis }).versionNumber;
-  const nasazeni = (api('get', '/deployments').deployments || [])
-    .filter(d => (d.entryPoints || []).some(e => e.entryPointType === 'WEB_APP'));
-  const adresa = adresaAplikace_();
-  const hlavni = nasazeni.find(d => adresa.indexOf(d.deploymentId) >= 0) || nasazeni[0];
-  props.setProperty('OTISK_KODU', otisk);
-  if (!hlavni) return { ok: true, zmena: true, text: 'Kód aktualizován (verze ' + verze + '), ale webová aplikace nemá nasazení. Implementovat → Nová implementace.' };
-  api('put', '/deployments/' + hlavni.deploymentId, { deploymentConfig: {
-    scriptId: id, versionNumber: verze, manifestFileName: 'appsscript', description: popis } });
-  props.setProperty('OTISK_KODU', otisk);
-  props.setProperty('POSLEDNI_AKTUALIZACE', popis + ' (verze ' + verze + ')');
-  try { zalozCasovacAktualizace_(); } catch (e) { /* založí se příště */ }
-  return { ok: true, zmena: true, text: 'Hotovo. ' + popis + ': ' + files.length + ' souborů, verze ' + verze + ', webová aplikace přepnuta (adresa /exec zůstává).' };
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'kontrolaAktualizace').forEach(t => ScriptApp.deleteTrigger(t));
 }
 
 // ============================================================================
@@ -272,10 +198,6 @@ function apiSprava_(p) {
       sh.getRange(r, OD.EMAIL).setValue(email);
       return prehled_(sh);
     }
-    case 'sprava_aktualizovat': {
-      const v = aktualizovat_();
-      return Object.assign(prehled_(sh), { aktualizace: v.text });
-    }
     case 'sprava_ai_klic': ulozKlicAi_(p.klic); return prehled_(sh);
     case 'sprava_ai_znovu': znovuZpracovat_(); return prehled_(sh);
     case 'sprava_max': {
@@ -319,8 +241,7 @@ function prehled_(sh) {
   }
   let slozka = null;
   try { const f = korenovaSlozka_(); slozka = { nazev: f.getName(), url: f.getUrl() }; } catch (e) { /* chybí */ }
-  return { odesilatele, doklady, slozka, maxMb: cfg_().maxMb, ucetni: odkazUcetni_(), ai: stavAi_(),
-    aktualizace: PropertiesService.getScriptProperties().getProperty('POSLEDNI_AKTUALIZACE') || '' };
+  return { odesilatele, doklady, slozka, maxMb: cfg_().maxMb, ucetni: odkazUcetni_(), ai: stavAi_() };
 }
 
 /** Odkaz do aplikace pro účetní (jen prohlížení dokladů). */
@@ -413,7 +334,7 @@ function prehledUcetni_() {
   const emaily = emailyOdesilatelu_(ss);
   return { doklady, slozka, mesice: mesicniSouhrn_(ss), oznameni: historieOznameni_(ss), emaily: Object.keys(emaily),
     ai: !!prop_('GEMINI_KLIC', true), tabulka: sh ? ss.getUrl() : '',
-    server: { verze: prop_('POSLEDNI_AKTUALIZACE', true) || '', duplicity: prop_('DUPLICITY_STAV', true) || '' } };
+    server: { duplicity: prop_('DUPLICITY_STAV', true) || '' } };
 }
 
 // ============================================================================

@@ -221,7 +221,7 @@ var nacita = 0;
 /** Starý server nebo chyba kontroly duplicit → vidět hned nahoře (jinak se nic nezobrazí). */
 function stavServeru() {
   const sv = data && data.server;
-  if (!sv) zprava('chyba', 'Server běží na starší verzi. Ve Správě → Nastavení klepněte na „⟳ Aktualizovat server“ a pošlete text, který se pod tlačítkem objeví.');
+  if (!sv) zprava('chyba', 'Server běží na starší verzi – je potřeba do Apps Scriptu vložit nové soubory (správce).');
   else if (/CHYBA/.test(sv.duplicity || '')) zprava('chyba', 'Kontrola duplicit selhala (' + sv.duplicity + '). Pošlete prosím tento text správci.');
 }
 // „Cizí měna (Kč)“ není cizí měna – nikde nezobrazovat (Kč = CZK)
