@@ -23,12 +23,12 @@ const LIST_OZNAMENI = 'Oznámení';
 const DK = {
   DOKLAD: 1, PRIJATO: 2, KDO: 3, DRUH: 4, DATUM: 5, SPLATNOST: 6, DODAVATEL: 7, ICO: 8, CISLO: 9, VS: 10,
   POPIS: 11, CASTKA: 12, MENA: 13, UHRADA: 14, CITELNOST: 15, UPOZORNENI: 16, KONTROLA: 17, KONTROLA_DNE: 18,
-  OZNAMENO: 19, SOUBOR: 20, ORIGINAL: 21, POZN_ODES: 22, POZN_UCETNI: 23, STAV: 24, POKUSY: 25, ZAVAZNOST: 26,
+  OZNAMENO: 19, SOUBOR: 20, ORIGINAL: 21, POZN_ODES: 22, POZN_UCETNI: 23, STAV: 24, POKUSY: 25, ZAVAZNOST: 26, ZAUCTOVANO: 27,
 };
 const DK_HLAVICKA = ['Doklad', 'Přijato', 'Odesílatel', 'Druh', 'Datum dokladu', 'Splatnost', 'Dodavatel', 'IČO',
   'Číslo dokladu', 'Var. symbol', 'Popis', 'Částka vč. DPH', 'Měna', 'Úhrada', 'Čitelnost', 'Upozornění', 'Kontrola',
   'Zkontrolováno dne', 'Oznámeno odesílateli', 'Soubor (upravený)', 'Originál', 'Poznámka odesílatele',
-  'Poznámka účetní', 'Stav zpracování', 'Pokusy', 'Závažnost'];
+  'Poznámka účetní', 'Stav zpracování', 'Pokusy', 'Závažnost', 'Zaúčtováno'];
 const DRUHY = { hotovost: 'Hotovost', faktura: 'Faktura', predpis: 'Předpis', jine: 'Jiné' };
 const UHRADY = { hotove: 'Hotově', kartou: 'Kartou', prevodem: 'Převodem', neuvedeno: '' };
 const CITELNOST = { dobra: 'Dobrá', zhorsena: 'Zhoršená', spatna: 'Špatná' };
@@ -226,7 +226,7 @@ async function zpracujDoklad_(ss, dk, radek, data, klic) {
   nastav(DK.VS, String(v.vs || '').replace(/\D/g, '').slice(0, 10));
   nastav(DK.POPIS, String(v.popis || '').slice(0, 200));
   nastav(DK.CASTKA, typeof v.castka === 'number' ? Math.round(v.castka * 100) / 100 : '');
-  nastav(DK.MENA, String(v.mena || 'CZK').toUpperCase().slice(0, 3));
+  nastav(DK.MENA, menaKod_(v.mena));
   nastav(DK.UHRADA, UHRADY[v.uhrada] || '');
   nastav(DK.CITELNOST, CITELNOST[v.citelnost] || '');
   nastav(DK.UPOZORNENI, kontroly.texty.join('; '));
@@ -268,7 +268,7 @@ const AI_POKYN = [
   '"jine" = cokoli jiného (dobropis, výpis, potvrzení, smlouva bez platby).',
   'datum = datum vystavení / uskutečnění plnění, splatnost = datum splatnosti, obojí ve formátu RRRR-MM-DD.',
   'dodavatel = název prodejce / vystavitele, ico = jeho IČO (8 číslic), cislo = číslo dokladu, vs = variabilní symbol.',
-  'popis = stručně česky, co bylo koupeno (max 10 slov). castka = celková částka k úhradě vč. DPH. mena = kód měny (CZK, EUR…).',
+  'popis = stručně česky, co bylo koupeno (max 10 slov). castka = celková částka k úhradě vč. DPH. mena = ISO kód měny (Kč = CZK, € = EUR).',
   'uhrada: hotove / kartou / prevodem / neuvedeno.',
   'polozky = jednotlivé řádky dokladu (nejvýš 40); cena = cena řádku celkem vč. DPH.',
   'citelnost: dobra = vše jasně čitelné; zhorsena = některé údaje se čtou špatně; spatna = hlavní údaje (částka, datum, dodavatel) nejdou spolehlivě přečíst.',
@@ -375,7 +375,7 @@ function kontrolaDokladu_(v, data, index) {
     if (dny < -2) oranzova('Datum v budoucnu');
     else if (dny > 365) oranzova('Doklad starší než rok');
   }
-  if (v.mena && String(v.mena).toUpperCase() !== 'CZK') oranzova('Cizí měna (' + v.mena + ')');
+  if (menaKod_(v.mena) !== 'CZK') oranzova('Cizí měna (' + v.mena + ')');
   const ceny = (v.polozky || []).map(p => p && p.cena).filter(c => typeof c === 'number');
   if (typeof v.castka === 'number' && ceny.length >= 2) {
     const soucet = ceny.reduce((a, b) => a + b, 0);
@@ -489,7 +489,7 @@ function prepocitejMesice_(ss) {
 
 /** Součty podle měsíce dokladu (bez data podle přijetí). Jen CZK. */
 function mesicniSouhrn_(ss) {
-  const dk = ss.getSheetByName(LIST_DOKLADY);
+  const dk = pripravListDoklady_(ss);
   const tz = Session.getScriptTimeZone();
   const mesice = {}, odes = {};
   if (dk && dk.getLastRow() > 1) {
@@ -498,7 +498,7 @@ function mesicniSouhrn_(ss) {
       const d = r[DK.DATUM - 1] instanceof Date ? r[DK.DATUM - 1] : (r[DK.PRIJATO - 1] instanceof Date ? r[DK.PRIJATO - 1] : null);
       if (!d) return;
       const mesic = Utilities.formatDate(d, tz, 'yyyy-MM');
-      const castka = typeof r[DK.CASTKA - 1] === 'number' && (r[DK.MENA - 1] || 'CZK') === 'CZK' ? r[DK.CASTKA - 1] : 0;
+      const castka = typeof r[DK.CASTKA - 1] === 'number' && menaKod_(r[DK.MENA - 1]) === 'CZK' ? r[DK.CASTKA - 1] : 0;
       const druh = klicDruhu_(r[DK.DRUH - 1]);
       const m = mesice[mesic] = mesice[mesic] || { mesic, pocet: 0, hotovost: 0, faktura: 0, predpis: 0, jine: 0, celkem: 0, kKontrole: 0, problemu: 0 };
       m.pocet++; m.celkem += castka;
@@ -645,7 +645,7 @@ function emailyOdesilatelu_(ss) {
 // ============================================================================
 /** Údaje ze zpracování podle čísla dokladu (pro přehled účetní). */
 function dokladyProPrehled_(ss) {
-  const dk = ss.getSheetByName(LIST_DOKLADY);
+  const dk = pripravListDoklady_(ss);
   const tz = Session.getScriptTimeZone();
   const m = {};
   if (!dk || dk.getLastRow() < 2) return m;
@@ -656,7 +656,7 @@ function dokladyProPrehled_(ss) {
       druh: klicDruhu_(r[DK.DRUH - 1]), datum: fd(r[DK.DATUM - 1]), splatnost: fd(r[DK.SPLATNOST - 1]),
       dodavatel: String(r[DK.DODAVATEL - 1]), ico: String(r[DK.ICO - 1]), cislo: String(r[DK.CISLO - 1]), vs: String(r[DK.VS - 1]),
       popis: String(r[DK.POPIS - 1]), castka: typeof r[DK.CASTKA - 1] === 'number' ? r[DK.CASTKA - 1] : null,
-      mena: String(r[DK.MENA - 1] || ''), uhrada: String(r[DK.UHRADA - 1]), citelnost: String(r[DK.CITELNOST - 1]),
+      mena: menaKod_(r[DK.MENA - 1]), zauctovano: fd(r[DK.ZAUCTOVANO - 1]), uhrada: String(r[DK.UHRADA - 1]), citelnost: String(r[DK.CITELNOST - 1]),
       upozorneni: String(r[DK.UPOZORNENI - 1]), zavaznost: Number(r[DK.ZAVAZNOST - 1]) || 0,
       kontrola: r[DK.KONTROLA - 1] === 'Zkontrolováno', vraceno: r[DK.KONTROLA - 1] === 'Vráceno', kontrolaDne: fd(r[DK.KONTROLA_DNE - 1]), oznameno: fd(r[DK.OZNAMENO - 1]),
       soubor: String(r[DK.SOUBOR - 1]), original: String(r[DK.ORIGINAL - 1]), poznUcetni: String(r[DK.POZN_UCETNI - 1]),
@@ -743,14 +743,23 @@ function znovuZpracovat_() {
 // ============================================================================
 function pripravListDoklady_(ss) {
   let sh = ss.getSheetByName(LIST_DOKLADY);
-  if (sh) return sh;
+  if (sh) {
+    // Starší list bez nových sloupců (např. Zaúčtováno): doplnit
+    if (sh.getMaxColumns() < DK_HLAVICKA.length) sh.insertColumnsAfter(sh.getMaxColumns(), DK_HLAVICKA.length - sh.getMaxColumns());
+    if (!sh.getRange(1, DK_HLAVICKA.length).getValue()) {
+      sh.getRange(1, 1, 1, DK_HLAVICKA.length).setValues([DK_HLAVICKA]);
+      sh.getRange(2, DK.ZAUCTOVANO, sh.getMaxRows() - 1, 1).setNumberFormat('d.M.yyyy');
+    }
+    return sh;
+  }
   sh = ss.insertSheet(LIST_DOKLADY);
   sh.getRange(1, 1, 1, DK_HLAVICKA.length).setValues([DK_HLAVICKA])
     .setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff').setWrap(true);
   sh.setFrozenRows(1); sh.setFrozenColumns(1);
   const n = sh.getMaxRows() - 1;
   sh.getRange(2, DK.PRIJATO, n, 1).setNumberFormat('d.M.yyyy H:mm');
-  [DK.DATUM, DK.SPLATNOST, DK.KONTROLA_DNE, DK.OZNAMENO].forEach(c => sh.getRange(2, c, n, 1).setNumberFormat('d.M.yyyy'));
+  if (sh.getMaxColumns() < DK_HLAVICKA.length) sh.insertColumnsAfter(sh.getMaxColumns(), DK_HLAVICKA.length - sh.getMaxColumns());
+  [DK.DATUM, DK.SPLATNOST, DK.KONTROLA_DNE, DK.OZNAMENO, DK.ZAUCTOVANO].forEach(c => sh.getRange(2, c, n, 1).setNumberFormat('d.M.yyyy'));
   sh.getRange(2, DK.CASTKA, n, 1).setNumberFormat('#,##0.00');
   sh.getRange(2, DK.ICO, n, 1).setNumberFormat('@'); sh.getRange(2, DK.VS, n, 1).setNumberFormat('@');
   sh.setColumnWidth(DK.DODAVATEL, 180); sh.setColumnWidth(DK.POPIS, 220); sh.setColumnWidth(DK.UPOZORNENI, 260);
@@ -884,4 +893,28 @@ function neniDuplicita_(p) {
   r[DK.ZAVAZNOST - 1] = 0;
   dk.getRange(radek, 1, 1, DK_HLAVICKA.length).setValues([r]);
   prepocitejMesice_(ss);
+}
+
+/** Kód měny: Kč, KČ, Kc, prázdné → CZK; € → EUR. */
+function menaKod_(m) {
+  const t = String(m || '').trim().toUpperCase();
+  if (!t || /^(KČ|KC|CZK|CZ|,-)/.test(t)) return 'CZK';
+  if (t.indexOf('€') >= 0 || t === 'EURO') return 'EUR';
+  if (t.indexOf('$') >= 0) return 'USD';
+  return t.replace(/[^A-Z]/g, '').slice(0, 3) || 'CZK';
+}
+
+/** Účetní označí doklady jako zaúčtované (ok = false vrátí zpět). */
+function nastavZauctovani_(doklady, ok) {
+  const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+  const dk = pripravListDoklady_(ss);
+  if (dk.getLastRow() < 2) return 0;
+  const hledane = new Set(doklady.map(String));
+  const cisla = dk.getRange(2, DK.DOKLAD, dk.getLastRow() - 1, 1).getValues();
+  const rozsah = dk.getRange(2, DK.ZAUCTOVANO, dk.getLastRow() - 1, 1);
+  const hodnoty = rozsah.getValues();
+  let n = 0;
+  cisla.forEach((c, i) => { if (hledane.has(String(c[0]))) { hodnoty[i][0] = ok ? new Date() : ''; n++; } });
+  rozsah.setValues(hodnoty);
+  return n;
 }

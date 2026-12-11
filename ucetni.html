@@ -39,6 +39,15 @@
     .stitek.duplicita { background: #444; color: #fff; } .stitek.vraceno { background: #b3261e; color: #fff; }
     .dok.dup { opacity: .75; border-left-color: #444; background: #f4f4f4; }
     .dok .akce .vratit { background: #fff; color: #b3261e; border: 1px solid #e3b5b1; }
+    .dok .zauc { float: right; margin: 4px 0 4px 10px; font: inherit; font-weight: 700; font-size: .95rem; padding: 10px 16px; border-radius: 9px; border: 0; background: #13253d; color: #fff; cursor: pointer; }
+    .dok .zauc.zpet { background: var(--svetla); color: var(--modra); font-weight: 600; font-size: .82rem; padding: 6px 10px; }
+    .dok::after { content: ''; display: block; clear: both; }
+    .nahled { position: fixed; inset: 0; background: rgba(10,20,35,.75); z-index: 50; display: flex; flex-direction: column; padding: 12px; }
+    .nahled .lista { display: flex; gap: 8px; align-items: center; color: #fff; margin-bottom: 8px; flex-wrap: wrap; }
+    .nahled .lista b { flex: 1; }
+    .nahled .lista button, .nahled .lista a { font: inherit; font-size: .9rem; padding: 7px 12px; border-radius: 8px; border: 0; background: #fff; color: #13253d; cursor: pointer; text-decoration: none; }
+    .nahled .lista button.aktivni { background: #ba9344; color: #fff; }
+    .nahled iframe { flex: 1; width: 100%; border: 0; border-radius: 8px; background: #fff; }
     .uprava { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; background: #f6f8fa; padding: 8px; border-radius: 8px; }
     .uprava label { font-size: .75rem; color: var(--seda); }
     .uprava .cela { grid-column: 1 / -1; }
@@ -69,8 +78,9 @@
     </div>
     <div id="zprava"></div>
     <div class="zalozky">
-      <button data-zalozka="doklady" class="aktivni">Doklady</button>
-      <button data-zalozka="kontrola">Ke schválení <span id="pocetKontrola"></span></button>
+      <button data-zalozka="hotovost" class="aktivni">Hotovostní doklady</button>
+      <button data-zalozka="faktury">Faktury <span id="pocetKontrola"></span></button>
+      <button data-zalozka="zauctovane">Zaúčtované doklady</button>
       <button data-zalozka="mesice">Měsíce</button>
       <button data-zalozka="oznameni">Oznámení</button>
     </div>
@@ -98,19 +108,17 @@
         <input type="search" id="hledat" placeholder="Hledat (číslo, dodavatel…)">
       </div>
       <div class="legenda">
-        <span style="--b:#d1453b">nečitelné / chybí údaj</span><span style="--b:#e8a33a">ověřit (nejistota, duplicita…)</span><span style="--b:#3c9a52">zkontrolováno</span>
+        <span style="--b:#d1453b">nečitelné / chybí údaj</span><span style="--b:#e8a33a">ověřit (nejistota, duplicita…)</span><span style="--b:#3c9a52">schváleno k proplacení</span>
       </div>
       <p class="kdo" id="souhrn"></p>
       <button class="tlacitko vedlejsi male" id="export">⬇ Stáhnout výběr do Excelu (CSV)</button>
+      <p class="rada" id="radaRezim"></p>
       <div id="seznam"></div>
-    </div>
-
-    <div id="z-kontrola" hidden>
-      <p class="rada" style="margin-top:0">Přijaté faktury, předpisy a smlouvy. Po kontrole klepněte na <b>✓ Schváleno, proplatit</b>. Odesílatel dostane e-mailem sestavu schválených dokladů (souhrnně jednou denně kolem 15:00, nebo hned tlačítkem dole). Nečitelný nebo chybný doklad vraťte tlačítkem <b>↩ Vrátit odesílateli</b>.</p>
-      <div id="kontrola"></div>
-      <h2>Schváleno, e-mail zatím neodešel</h2>
-      <div id="kOznameni"></div>
-      <button class="tlacitko zlate" id="oznamit">✉️ Odeslat e-maily hned</button>
+      <div id="blokOznameni" hidden>
+        <h2>Schváleno k proplacení, e-mail zatím neodešel</h2>
+        <div id="kOznameni"></div>
+        <button class="tlacitko zlate" id="oznamit">✉️ Odeslat e-maily hned</button>
+      </div>
     </div>
 
     <div id="z-mesice" hidden>
@@ -133,6 +141,13 @@ const p = parametry('lenka-ucetni');
 const $ = id => document.getElementById(id);
 const DRUH = { hotovost: 'Hotovost', faktura: 'Faktura', predpis: 'Předpis', jine: 'Jiné' };
 let data = null, vyber = [];
+const REZIMY = ['hotovost', 'faktury', 'zauctovane'];
+let rezim = 'hotovost';
+const RADY = {
+  hotovost: 'Paragony a účtenky. Po zaúčtování klepněte na <b>📗 Zaúčtováno</b>, doklad se přesune do Zaúčtovaných.',
+  faktury: 'Faktury, předpisy a smlouvy. <b>✓ Schváleno k proplacení</b> → odesílatel dostane e-mailem sestavu (denně kolem 15:00, nebo hned tlačítkem dole). Po zaúčtování <b>📗 Zaúčtováno</b>.',
+  zauctovane: 'Zaúčtované doklady. Omyl vrátíte tlačítkem <b>↶ Zpět mezi nezaúčtované</b>.',
+};
 const otevrene = new Set();
 
 if (!p.s || !p.u) {
@@ -151,8 +166,12 @@ if (!p.s || !p.u) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) volej('ucetni_prehled'); });
   document.querySelectorAll('[data-zalozka]').forEach(b => b.onclick = () => {
     document.querySelectorAll('[data-zalozka]').forEach(x => x.classList.toggle('aktivni', x === b));
-    ['doklady', 'kontrola', 'mesice', 'oznameni'].forEach(z => { $('z-' + z).hidden = z !== b.dataset.zalozka; });
+    const z = b.dataset.zalozka, seznamovy = REZIMY.indexOf(z) >= 0;
+    if (seznamovy) { rezim = z; vykresli(); }
+    $('z-doklady').hidden = !seznamovy;
+    ['mesice', 'oznameni'].forEach(x => { $('z-' + x).hidden = x !== z; });
   });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') zavriNahled(); });
   $('export').onclick = exportCsv;
   $('oznamit').onclick = async ev => {
     const v = await volej('ucetni_oznamit', {}, ev.target);
@@ -189,6 +208,16 @@ const kc = n => typeof n === 'number' ? n.toLocaleString('cs-CZ', { minimumFract
 const dt = iso => { if (!iso) return ''; const [r, m, d] = iso.split('-'); return Number(d) + '. ' + Number(m) + '. ' + r; };
 const czk = d => d.z && typeof d.z.castka === 'number' && (!d.z.mena || d.z.mena === 'CZK') ? d.z.castka : 0;
 
+/** Do které záložky doklad patří (nezpracované se ukazují v obou, ať se neztratí). */
+function vRezimu(d, r) {
+  r = r || rezim;
+  const z = d.z, zpracovany = z && (z.zpracovani === 'Hotovo' || z.zpracovani === 'Duplicita');
+  if (r === 'zauctovane') return !!(z && z.zauctovano);
+  if (z && z.zauctovano) return false;
+  if (!zpracovany) return true;
+  return r === 'hotovost' ? z.druh === 'hotovost' : z.druh !== 'hotovost';
+}
+
 function filtruj() {
   const dnes = new Date(), f = n => String(n).padStart(2, '0');
   const iso = d => d.getFullYear() + '-' + f(d.getMonth() + 1) + '-' + f(d.getDate());
@@ -202,6 +231,7 @@ function filtruj() {
     const den = (d.z && d.z.datum) || d.den;   // datum dokladu, jinak den přijetí
     if (den < od || den > doo) return false;
     if (kdo && d.kdo !== kdo) return false;
+    if (!vRezimu(d)) return false;
     const dup = d.z && d.z.zpracovani === 'Duplicita';
     if ((druh === 'duplicita') !== !!dup) return false;   // duplicity jen ve filtru „Vyřazené duplicity“
     if (druh === 'vraceno' && !(d.z && d.z.vraceno)) return false;
@@ -229,6 +259,8 @@ function vykresli() {
   if (dupl && $('druh').value !== 'duplicita') $('souhrn').textContent += ' · vyřazených duplicit: ' + dupl + ' (filtr „Vyřazené duplicity“)';
   if (data.ai === false) $('souhrn').textContent += ' · rozpoznávání dokladů zatím není zapnuté';
 
+  $('radaRezim').innerHTML = RADY[rezim];
+  $('blokOznameni').hidden = rezim !== 'faktury';
   const s = $('seznam'); s.innerHTML = '';
   let den = '';
   vyber.forEach(d => {
@@ -248,7 +280,10 @@ function radekDokladu(d, bezCasu) {
   const stitek = duplicita ? '<span class="stitek duplicita">Duplicita</span>'
     : zpracovano ? '<span class="stitek ' + z.druh + '">' + esc(DRUH[z.druh] || 'Jiné') + '</span>' + (z.vraceno ? ' <span class="stitek vraceno">↩ Vráceno</span>' : '')
     : '<span class="stitek ceka">' + (d.stav !== 'Hotovo' ? esc(d.stav) : z && /^Chyba/.test(z.zpracovani) ? 'Nezpracováno' : 'Zpracovává se') + '</span>';
-  el.innerHTML = '<div class="r1">' + (bezCasu ? '' : '<span class="c">' + esc(d.cas) + '</span>') +
+  const zauc = zpracovano && !duplicita ? (z.zauctovano
+    ? '<button class="zauc zpet" data-a="nezauctovat">↶ Zpět mezi nezaúčtované</button>'
+    : '<button class="zauc" data-a="zauctovat">📗 Zaúčtováno</button>') : '';
+  el.innerHTML = zauc + '<div class="r1">' + (bezCasu ? '' : '<span class="c">' + esc(d.cas) + '</span>') +
     '<span class="n">' + esc(d.doklad) + '</span>' + stitek +
     '<span class="k">' + (zpracovano && z.dodavatel ? '<b>' + esc(z.dodavatel) + '</b> · ' : '') + esc(d.kdo) + (d.stran > 1 ? ' · ' + d.stran + ' str.' : '') + '</span>' +
     '<span class="kc">' + (zpracovano ? (z.mena && z.mena !== 'CZK' && typeof z.castka === 'number' ? z.castka + ' ' + esc(z.mena) : kc(z.castka)) : '') + '</span></div>' +
@@ -257,14 +292,21 @@ function radekDokladu(d, bezCasu) {
     (d.pozn ? '<div class="r2">💬 ' + esc(d.pozn) + '</div>' : '') +
     (z && z.upozorneni ? (z.zavaznost ? '<div class="up">⚠️ ' : '<div class="r2">ℹ️ ') + esc(z.upozorneni) + '</div>' : '') +
     (z && z.poznUcetni ? '<div class="r2">📝 ' + esc(z.poznUcetni) + '</div>' : '') +
-    '<div class="akce"><a target="_blank" href="' + esc(d.url) + '">Otevřít</a>' +
-    (z && z.original && z.original !== z.soubor ? '<a target="_blank" href="' + esc(z.original) + '">Originál</a>' : '') +
+    '<div class="akce"><button data-a="nahled">👁 Zobrazit</button>' +
+    (z && z.original && z.original !== z.soubor ? '<button data-a="original">Originál</button>' : '') +
     (duplicita ? '<button data-a="neniduplicita">Není duplicita – vrátit mezi doklady</button>' : '') +
     (zpracovano && !duplicita ? '<button data-a="upravit">Opravit údaje</button>' : '') +
     (zpracovano && !duplicita && z.druh !== 'hotovost' && !z.vraceno ? (z.kontrola
-      ? '<button class="zk hotovo" data-a="zrusit"' + (z.oznameno ? ' disabled title="Už oznámeno odesílateli"' : '') + '>✓ Schváleno ' + dt(z.kontrolaDne) + (z.oznameno ? ' · oznámeno ' + dt(z.oznameno) : '') + '</button>'
-      : '<button class="zk" data-a="zkontrolovat">✓ Schváleno, proplatit</button>') : '') +
+      ? '<button class="zk hotovo" data-a="zrusit"' + (z.oznameno ? ' disabled title="Už oznámeno odesílateli"' : ' title="Klepnutím zrušíte schválení"') + '>✓ Schváleno k proplacení ' + dt(z.kontrolaDne) + (z.oznameno ? ' · oznámeno ' + dt(z.oznameno) : '') + '</button>'
+      : '<button class="zk" data-a="zkontrolovat">✓ Schváleno k proplacení</button>') : '') +
     (d.stav === 'Hotovo' && !duplicita && !(z && z.vraceno) ? '<button class="vratit" data-a="vratit">↩ Vrátit odesílateli</button>' : '') + '</div>';
+  const za = el.querySelector('[data-a=zauctovat]');
+  if (za) za.onclick = ev => volej('ucetni_zauctovat', { doklady: [d.doklad], ok: true }, ev.target).then(ok => ok && toast('Zaúčtováno – přesunuto do Zaúčtovaných'));
+  const nz = el.querySelector('[data-a=nezauctovat]');
+  if (nz) nz.onclick = ev => volej('ucetni_zauctovat', { doklady: [d.doklad], ok: false }, ev.target);
+  el.querySelector('[data-a=nahled]').onclick = () => nahled(d, false);
+  const orig = el.querySelector('[data-a=original]');
+  if (orig) orig.onclick = () => nahled(d, true);
   const nd = el.querySelector('[data-a=neniduplicita]');
   if (nd) nd.onclick = ev => volej('ucetni_neniduplicita', { doklad: d.doklad }, ev.target).then(ok => ok && toast('Vráceno mezi doklady'));
   const vr = el.querySelector('[data-a=vratit]');
@@ -319,28 +361,10 @@ function formularUpravy(d) {
 }
 
 function vykresliKontrolu() {
-  const hot = data.doklady.filter(d => d.z && d.z.zpracovani === 'Hotovo' && d.z.druh !== 'hotovost' && !d.z.vraceno);   // faktury, předpisy, smlouvy
-  const ceka = hot.filter(d => !d.z.kontrola);
+  const fakt = data.doklady.filter(d => d.z && d.z.zpracovani === 'Hotovo' && d.z.druh !== 'hotovost' && !d.z.vraceno);
+  const ceka = fakt.filter(d => !d.z.kontrola);
   $('pocetKontrola').textContent = ceka.length ? '(' + ceka.length + ')' : '';
-  const k = $('kontrola'); k.innerHTML = '';
-  const skupiny = {};
-  ceka.forEach(d => (skupiny[d.kdo] = skupiny[d.kdo] || []).push(d));
-  Object.keys(skupiny).sort((a, b) => a.localeCompare(b, 'cs')).forEach(kdo => {
-    const sk = skupiny[kdo], suma = sk.reduce((s, d) => s + czk(d), 0);
-    const box = document.createElement('div'); box.className = 'skupina';
-    box.innerHTML = '<h3><span>' + esc(kdo) + ' · ' + sk.length + ' · ' + kc(suma) + '</span></h3>';
-    const vse = document.createElement('button'); vse.className = 'tlacitko vedlejsi male'; vse.textContent = '✓ Schválit vše';
-    vse.onclick = () => {
-      if (!vse.dataset.potvrdit) { vse.dataset.potvrdit = '1'; vse.textContent = 'Opravdu všech ' + sk.length + '? Klepněte znovu.'; return; }
-      volej('ucetni_kontrola', { doklady: sk.map(d => d.doklad), ok: true }, vse);
-    };
-    box.querySelector('h3').append(vse);
-    sk.forEach(d => box.append(radekDokladu(d, true)));
-    k.append(box);
-  });
-  if (!ceka.length) k.innerHTML = '<p class="rada">Nic nečeká na schválení. 👍</p>';
-
-  const neozn = hot.filter(d => d.z.kontrola && !d.z.oznameno);
+  const neozn = fakt.filter(d => d.z.kontrola && !d.z.oznameno);
   const emaily = new Set(data.emaily || []);
   const podle = {};
   neozn.forEach(d => (podle[d.kdo] = podle[d.kdo] || []).push(d));
@@ -349,6 +373,29 @@ function vykresliKontrolu() {
       '</td><td>' + (emaily.has(kdo) ? '✓' : '⚠️ chybí, doplní správce') + '</td></tr>').join('') + '</table>' : '<p class="rada">Nic nečeká.</p>';
   $('oznamit').hidden = !neozn.length;
 }
+
+/** Náhled dokladu přímo v aplikaci (Disk „preview“), bez nové karty. */
+function nahled(d, original) {
+  zavriNahled();
+  const id = u => (/\/d\/([A-Za-z0-9_-]{10,})/.exec(u || '') || /[?&]id=([A-Za-z0-9_-]{10,})/.exec(u || '') || [])[1];
+  const upr = d.url, orig = d.z && d.z.original && d.z.original !== d.z.soubor ? d.z.original : '';
+  const box = document.createElement('div'); box.className = 'nahled'; box.id = 'nahled';
+  box.innerHTML = '<div class="lista"><b>' + esc(d.doklad) + ' · ' + esc(d.kdo) + '</b>' +
+    (orig ? '<button data-v="u">Upravený</button><button data-v="o">Originál</button>' : '') +
+    '<a target="_blank" data-v="nova">Otevřít v nové kartě</a><button data-v="x">✕ Zavřít</button></div><iframe allow="autoplay"></iframe>';
+  const ukaz = o => {
+    const url = o ? orig : upr, i = id(url);
+    box.querySelector('iframe').src = i ? 'https://drive.google.com/file/d/' + i + '/preview' : url;
+    box.querySelector('[data-v=nova]').href = url;
+    box.querySelectorAll('[data-v=u],[data-v=o]').forEach(b => b.classList.toggle('aktivni', (b.dataset.v === 'o') === !!o));
+  };
+  box.onclick = e => { if (e.target === box) zavriNahled(); };
+  box.querySelector('[data-v=x]').onclick = zavriNahled;
+  if (orig) { box.querySelector('[data-v=u]').onclick = () => ukaz(false); box.querySelector('[data-v=o]').onclick = () => ukaz(true); }
+  document.body.append(box);
+  ukaz(original && orig);
+}
+function zavriNahled() { const n = $('nahled'); if (n) n.remove(); }
 
 function vykresliMesice() {
   const m = data.mesice;
@@ -372,12 +419,12 @@ function vykresliOznameni() {
 
 function exportCsv() {
   const h = ['Doklad', 'Přijato', 'Odesílatel', 'Druh', 'Datum dokladu', 'Splatnost', 'Dodavatel', 'IČO', 'Číslo dokladu', 'Var. symbol',
-    'Popis', 'Částka vč. DPH', 'Měna', 'Úhrada', 'Upozornění', 'Kontrola', 'Oznámeno', 'Poznámka odesílatele', 'Poznámka účetní', 'Odkaz'];
+    'Popis', 'Částka vč. DPH', 'Měna', 'Úhrada', 'Upozornění', 'Kontrola', 'Oznámeno', 'Zaúčtováno', 'Poznámka odesílatele', 'Poznámka účetní', 'Odkaz'];
   const bunka = v => { const s = String(v == null ? '' : v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const radky = vyber.map(d => { const z = d.z || {};
     return [d.doklad, dt(d.den) + ' ' + d.cas, d.kdo, DRUH[z.druh] || '', dt(z.datum), dt(z.splatnost), z.dodavatel, z.ico, z.cislo, z.vs, z.popis,
-      typeof z.castka === 'number' ? String(z.castka).replace('.', ',') : '', z.mena, z.uhrada, z.upozorneni, z.kontrola ? 'Schváleno ' + dt(z.kontrolaDne) : z.vraceno ? 'Vráceno ' + dt(z.kontrolaDne) : '',
-      dt(z.oznameno), d.pozn, z.poznUcetni, d.url]; });
+      typeof z.castka === 'number' ? String(z.castka).replace('.', ',') : '', z.mena, z.uhrada, z.upozorneni, z.kontrola ? 'Schváleno k proplacení ' + dt(z.kontrolaDne) : z.vraceno ? 'Vráceno ' + dt(z.kontrolaDne) : '',
+      dt(z.oznameno), dt(z.zauctovano), d.pozn, z.poznUcetni, d.url]; });
   const csv = '﻿' + [h].concat(radky).map(r => r.map(bunka).join(';')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));

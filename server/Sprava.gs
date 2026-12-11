@@ -326,6 +326,11 @@ function apiUcetni_(p) {
       try { opravDoklad_(p); } finally { lock.releaseLock(); }
       break;
     }
+    case 'ucetni_zauctovat': {
+      const lock = LockService.getScriptLock(); lock.waitLock(30 * 1000);
+      try { nastavZauctovani_((p.doklady || []).slice(0, 500), !!p.ok); } finally { lock.releaseLock(); }
+      break;
+    }
     case 'ucetni_vratit': {
       const lock = LockService.getScriptLock(); lock.waitLock(30 * 1000);
       try { vratitDoklad_(p); } finally { lock.releaseLock(); }
