@@ -53,6 +53,7 @@ async function zpracovatDoklady() {
     const dk = pripravListDoklady_(ss);
     try { nactiZDisku_(); } catch (e) { /* ručně vložené soubory se zkusí příště */ }
     prevezmiZPrijmu_(ss, dk);
+    try { proveritDuplicity_(ss); } catch (e) { /* zkusí se příště */ }
     const klic = prop_('GEMINI_KLIC', true);
     if (!klic) { prepocitejMesice_(ss); return; }
 
@@ -94,6 +95,7 @@ async function zpracovatDoklady() {
       }
     }
     if (zmena) prepocitejMesice_(ss);
+    if (zmena) try { proveritDuplicity_(ss); } catch (e) { /* zkusí se příště */ }
   } finally {
     cache.remove('zpracovani_bezi');
   }
@@ -463,11 +465,12 @@ function proveritDuplicity_(ss) {
   if (dk.getLastRow() < 2) return 0;
   const rozsah = dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length);
   const data = rozsah.getValues();
-  let zmena = false, vyrazeno = 0;
-  data.forEach(r => {
+  const zmenene = new Set();
+  let vyrazeno = 0;
+  data.forEach((r, i) => {
     if (r[DK.OTISK - 1] || !r[DK.DOKLAD - 1] || ['Hotovo', 'Duplicita'].indexOf(String(r[DK.STAV - 1])) < 0) return;
     const id = idZOdkazu_(r[DK.ORIGINAL - 1]);
-    if (id) { r[DK.OTISK - 1] = otiskSouboru_(id); zmena = zmena || !!r[DK.OTISK - 1]; }
+    if (id) { r[DK.OTISK - 1] = otiskSouboru_(id); if (r[DK.OTISK - 1]) zmenene.add(i); }
   });
   const udaje = data.map(udajeZRadku_);
   let cil = null;
@@ -489,7 +492,7 @@ function proveritDuplicity_(ss) {
           [r[DK.SOUBOR - 1], r[DK.ORIGINAL - 1]].map(idZOdkazu_).filter((x, k, a) => x && a.indexOf(x) === k)
             .forEach(x => DriveApp.getFileById(x).moveTo(cil));
         } catch (e) { /* doklad je vyřazen i tak */ }
-        vyrazeno++; zmena = true; mozna = '';
+        vyrazeno++; zmenene.add(j); mozna = '';
         return;
       }
       if (v === 'mozna' && !mozna) mozna = puvodni;
@@ -497,10 +500,12 @@ function proveritDuplicity_(ss) {
     if (mozna && String(r[DK.UPOZORNENI - 1] || '').indexOf('uplicit') < 0) {
       r[DK.UPOZORNENI - 1] = [r[DK.UPOZORNENI - 1], 'Možná duplicita s ' + mozna].filter(Boolean).join('; ');
       r[DK.ZAVAZNOST - 1] = Math.max(1, Number(r[DK.ZAVAZNOST - 1]) || 0);
-      zmena = true;
+      zmenene.add(j);
     }
   });
-  if (zmena) { rozsah.setValues(data); prepocitejMesice_(ss); }
+  // Zapisovat jen změněné řádky (souběžně může běžet zpracování jiných dokladů)
+  zmenene.forEach(i => dk.getRange(i + 2, 1, 1, DK_HLAVICKA.length).setValues([data[i]]));
+  if (vyrazeno) prepocitejMesice_(ss);
   return vyrazeno;
 }
 
@@ -965,22 +970,49 @@ function vratitDoklad_(p) {
   prepocitejMesice_(ss);
 }
 
-/** Účetní: vyřazený doklad není duplicita → zpět mezi doklady a soubory zpět do složky odesílatele. */
+/** Účetní: doklad není duplicita → zpět mezi doklady (soubory zpět do složky odesílatele); u „Možná duplicita“ jen zruší upozornění. */
 function neniDuplicita_(p) {
   const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
   const dk = pripravListDoklady_(ss);
   const radek = radekDokladu_(dk, p.doklad);
   const r = dk.getRange(radek, 1, 1, DK_HLAVICKA.length).getValues()[0];
-  if (r[DK.STAV - 1] !== 'Duplicita') return;
-  const koren = korenovaSlozka_();
-  const it = koren.getFoldersByName(String(r[DK.KDO - 1]));
-  const cil = it.hasNext() ? it.next() : koren;
-  [r[DK.SOUBOR - 1], r[DK.ORIGINAL - 1]].map(idZOdkazu_).filter((id, i, a) => id && a.indexOf(id) === i)
-    .forEach(id => { try { DriveApp.getFileById(id).moveTo(cil); } catch (e) { /* nevadí */ } });
+  const byla = r[DK.STAV - 1] === 'Duplicita';
+  if (!byla && r[DK.STAV - 1] !== 'Hotovo') return;
+  if (byla) {
+    const koren = korenovaSlozka_();
+    const it = koren.getFoldersByName(String(r[DK.KDO - 1]));
+    const cil = it.hasNext() ? it.next() : koren;
+    [r[DK.SOUBOR - 1], r[DK.ORIGINAL - 1]].map(idZOdkazu_).filter((id, i, a) => id && a.indexOf(id) === i)
+      .forEach(id => { try { DriveApp.getFileById(id).moveTo(cil); } catch (e) { /* nevadí */ } });
+  }
   r[DK.STAV - 1] = 'Hotovo';
   r[DK.NENI_DUP - 1] = new Date();
-  r[DK.UPOZORNENI - 1] = String(r[DK.UPOZORNENI - 1]).split('; ').filter(t => t.indexOf('Duplicita') !== 0 && t.indexOf('Možná duplicita') !== 0).join('; ');
-  r[DK.ZAVAZNOST - 1] = 0;
+  const zbyle = String(r[DK.UPOZORNENI - 1] || '').split('; ').filter(t => t && t.indexOf('Duplicita') !== 0 && t.indexOf('Možná duplicita') !== 0);
+  r[DK.UPOZORNENI - 1] = zbyle.join('; ');
+  if (!zbyle.some(t => t.indexOf('AI: ') !== 0)) r[DK.ZAVAZNOST - 1] = 0;
+  dk.getRange(radek, 1, 1, DK_HLAVICKA.length).setValues([r]);
+  prepocitejMesice_(ss);
+}
+
+/** Účetní: „Možná duplicita“ je opravdu duplicita → vyřadit (soubory do složky Duplicity, mimo součty). */
+function jeDuplicita_(p) {
+  const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+  const dk = pripravListDoklady_(ss);
+  const radek = radekDokladu_(dk, p.doklad);
+  const r = dk.getRange(radek, 1, 1, DK_HLAVICKA.length).getValues()[0];
+  if (r[DK.STAV - 1] !== 'Hotovo' || r[DK.ZAUCTOVANO - 1]) return;
+  const m = /Možná duplicita s (D\d+)/.exec(String(r[DK.UPOZORNENI - 1] || ''));
+  const puvodni = (m && m[1]) || String(p.puvodni || '');
+  const texty = String(r[DK.UPOZORNENI - 1] || '').split('; ').filter(t => t && t.indexOf('Možná duplicita') !== 0);
+  texty.push('Duplicita – stejný doklad už je jako ' + (puvodni || '?') + ', vyřazeno do složky Duplicity');
+  r[DK.UPOZORNENI - 1] = texty.join('; ');
+  r[DK.STAV - 1] = 'Duplicita';
+  r[DK.NENI_DUP - 1] = '';
+  try {
+    const cil = slozkaDuplicit_();
+    [r[DK.SOUBOR - 1], r[DK.ORIGINAL - 1]].map(idZOdkazu_).filter((x, k, a) => x && a.indexOf(x) === k)
+      .forEach(x => DriveApp.getFileById(x).moveTo(cil));
+  } catch (e) { /* doklad je vyřazen i tak */ }
   dk.getRange(radek, 1, 1, DK_HLAVICKA.length).setValues([r]);
   prepocitejMesice_(ss);
 }

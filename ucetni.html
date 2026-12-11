@@ -326,6 +326,7 @@ function radekDokladu(d, bezCasu) {
   const z = d.z;
   const el = document.createElement('div');
   const duplicita = !!(z && z.zpracovani === 'Duplicita');
+  const mozna = !duplicita && z && z.zpracovani === 'Hotovo' && !(z && z.zauctovano) && /Možná duplicita s D/.test((z && z.upozorneni) || '');
   const zpracovano = z && (z.zpracovani === 'Hotovo' || duplicita);
   const zauctovano = !!(z && z.zauctovano);
   el.className = 'dok' + (duplicita ? ' dup' : (z && z.zavaznost && !zauctovano ? ' z' + z.zavaznost : '') + (z && z.kontrola ? ' ok' : '')) + (vybrany === d.doklad ? ' vybrany' : '');
@@ -352,6 +353,8 @@ function radekDokladu(d, bezCasu) {
     (z && z.poznUcetni ? '<div class="r2">📝 ' + esc(z.poznUcetni) + '</div>' : '') +
     '<div class="akce"><button data-a="nahled">👁 Zobrazit</button>' +
     (duplicita && puvodni(d) ? '<button data-a="puvodni">👁 Původní doklad ' + esc(puvodni(d).doklad) + '</button>' : '') +
+    (mozna && puvodni(d) ? '<button data-a="puvodni">👁 Porovnat s ' + esc(puvodni(d).doklad) + '</button>' : '') +
+    (mozna ? '<button class="vratit" data-a="jeduplicita">Je duplicita – vyřadit</button><button data-a="neniduplicita">Není duplicita</button>' : '') +
     (duplicita ? '<button data-a="neniduplicita">Není duplicita</button><button class="vratit" data-a="smazat">🗑 Smazat trvale</button>' : '') +
     (zpracovano && !duplicita ? '<button data-a="upravit">' + (zauctovano ? '✎ Upravit' : 'Opravit údaje') + '</button>' : '') +
     (zauctovano ? '<button data-a="nezauctovat">↶ Vrátit mezi nezaúčtované</button>' : '') +
@@ -369,7 +372,8 @@ function radekDokladu(d, bezCasu) {
   });
   na('zauctovat', ev => volej('ucetni_zauctovat', { doklady: [d.doklad], ok: true }, ev.target).then(ok => ok && toast('Zaúčtováno – přesunuto do Zaúčtovaných')));
   na('nezauctovat', ev => volej('ucetni_zauctovat', { doklady: [d.doklad], ok: false }, ev.target));
-  na('neniduplicita', ev => volej('ucetni_neniduplicita', { doklad: d.doklad }, ev.target).then(ok => ok && toast('Vráceno mezi doklady')));
+  na('jeduplicita', ev => volej('ucetni_jeduplicita', { doklad: d.doklad }, ev.target).then(ok => ok && toast('Vyřazeno do Duplicit')));
+  na('neniduplicita', ev => volej('ucetni_neniduplicita', { doklad: d.doklad }, ev.target).then(ok => ok && toast('Označeno: není duplicita')));
   na('zkontrolovat', ev => volej('ucetni_kontrola', { doklady: [d.doklad], ok: true }, ev.target));
   if (!(z && z.oznameno)) na('zrusit', ev => volej('ucetni_kontrola', { doklady: [d.doklad], ok: false }, ev.target));
   const vr = na('vratit', () => { if (otevrene.has('v' + d.doklad)) otevrene.delete('v' + d.doklad); else otevrene.add('v' + d.doklad); vykresli(); });
@@ -455,7 +459,7 @@ function nahled(d, original) {
 }
 /** Původní doklad, jehož je tento duplicitou (podle upozornění „… už je jako D00012“). */
 function puvodni(d) {
-  const m = /jako (D\d+)/.exec((d.z && d.z.upozorneni) || '');
+  const m = /(?:jako|duplicita s) (D\d+)/.exec((d.z && d.z.upozorneni) || '');
   return m ? data.doklady.find(x => x.doklad === m[1]) : null;
 }
 

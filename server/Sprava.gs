@@ -365,6 +365,11 @@ function apiUcetni_(p) {
       try { vratitDoklad_(p); } finally { lock.releaseLock(); }
       break;
     }
+    case 'ucetni_jeduplicita': {
+      const lock = LockService.getScriptLock(); lock.waitLock(30 * 1000);
+      try { jeDuplicita_(p); } finally { lock.releaseLock(); }
+      break;
+    }
     case 'ucetni_neniduplicita': {
       const lock = LockService.getScriptLock(); lock.waitLock(30 * 1000);
       try { neniDuplicita_(p); } finally { lock.releaseLock(); }
@@ -384,6 +389,7 @@ function apiUcetni_(p) {
 function prehledUcetni_() {
   const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
   try { migrace_(ss); } catch (e) { /* zkusí se příště */ }
+  try { proveritDuplicity_(ss); } catch (e) { /* zkusí se příště */ }
   const tz = Session.getScriptTimeZone();
   const pr = ss.getSheetByName(LIST_PRIJEM);
   const zprac = dokladyProPrehled_(ss);
