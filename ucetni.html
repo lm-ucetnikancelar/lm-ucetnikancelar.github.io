@@ -33,6 +33,8 @@
     .dok .jemne { font: inherit; font-size: .8rem; padding: 4px 10px; border-radius: 7px; cursor: pointer; background: #fff; color: #13253d; border: 1px solid #c9d1da; white-space: nowrap; }
     .dok .jemne:hover { border-color: #13253d; }
     .dok .jemne.schvalit { color: #1a5e2b; border-color: #9fd0aa; }
+    .dok .jemne.vratitHl { color: #b3261e; border-color: #e3b5b1; }
+    .dok .pozn-vada { display: block; font-size: .72rem; color: #8a4b45; margin-top: 3px; text-align: right; }
     .dok .info-ok { font-size: .78rem; color: #1a5e2b; background: #e6f4e8; border-radius: 7px; padding: 3px 8px; white-space: nowrap; border: 0; font-family: inherit; }
     .dok .info-zauc { font-size: .78rem; color: #13253d; background: #eef1f5; border-radius: 7px; padding: 3px 8px; white-space: nowrap; }
     .dok .uprava { grid-column: 1 / -1; cursor: default; }
@@ -342,12 +344,15 @@ function radekDokladu(d, bezCasu) {
     : '<span class="stitek ceka">' + (d.stav !== 'Hotovo' ? esc(d.stav) : z && /^Chyba/.test(z.zpracovani) ? 'Nezpracováno' : 'Zpracovává se') + '</span>';
   const faktura = zpracovano && z.druh !== 'hotovost';
   const aktivni = zpracovano && !duplicita && !z.vraceno && !zauctovano;   // lze schvalovat / zaúčtovat
+  // Červený doklad (chybí částka, nečitelný, není to doklad…): nejde schválit ani zaúčtovat – jen opravit nebo vrátit
+  const vadny = aktivni && !z.kontrola && Number(z.zavaznost) >= 2;
 
   // Pravý sloupec: částka a pod ní stav / další krok
   let prava = '<span class="kc">' + (zpracovano ? (z.mena && z.mena !== 'CZK' && typeof z.castka === 'number' ? z.castka + ' ' + esc(z.mena) : kc(z.castka)) : '') + '</span>';
   if (faktura && z.kontrola) prava += '<button class="info-ok" data-a="zrusit" title="' + (z.oznameno ? 'Už oznámeno odesílateli' : 'Klepnutím zrušíte schválení') + '"' + (z.oznameno ? ' disabled' : '') + '>✓ Schváleno k proplacení ' + dt(z.kontrolaDne) + (z.oznameno ? ' · oznámeno' : '') + '</button>';
-  if (aktivni && faktura && !z.kontrola) prava += '<button class="jemne schvalit" data-a="zkontrolovat">Schválit k proplacení</button>';
-  if (aktivni && (!faktura || z.kontrola)) prava += '<button class="jemne" data-a="zauctovat">Zaúčtovat?</button>';
+  if (vadny) prava += '<button class="jemne vratitHl" data-a="vratit">↩ Vrátit odesílateli</button><span class="pozn-vada">nebo nejdřív Opravit údaje</span>';
+  if (aktivni && !vadny && faktura && !z.kontrola) prava += '<button class="jemne schvalit" data-a="zkontrolovat">Schválit k proplacení</button>';
+  if (aktivni && !vadny && (!faktura || z.kontrola)) prava += '<button class="jemne" data-a="zauctovat">Zaúčtovat?</button>';
   if (zauctovano) prava += '<span class="info-zauc">📗 Zaúčtováno ' + dt(z.zauctovano) + '</span>';
 
   el.innerHTML = '<div class="levo"><div class="r1">' + (bezCasu ? '' : '<span class="c">' + esc(d.cas) + '</span>') +
@@ -365,7 +370,7 @@ function radekDokladu(d, bezCasu) {
     (duplicita ? '<button data-a="neniduplicita">Není duplicita</button><button class="vratit" data-a="smazat">🗑 Smazat trvale</button>' : '') +
     (zpracovano && !duplicita ? '<button data-a="upravit">' + (zauctovano ? '✎ Upravit' : 'Opravit údaje') + '</button>' : '') +
     (zauctovano ? '<button data-a="nezauctovat">↶ Vrátit mezi nezaúčtované</button>' : '') +
-    (d.stav === 'Hotovo' && !duplicita && !zauctovano && !(z && z.vraceno) ? '<button class="vratit" data-a="vratit">↩ Vrátit odesílateli</button>' : '') +
+    (d.stav === 'Hotovo' && !duplicita && !zauctovano && !vadny && !(z && z.vraceno) ? '<button class="vratit" data-a="vratit">↩ Vrátit odesílateli</button>' : '') +
     '</div></div><div class="prava">' + prava + '</div>';
 
   const na = (a, fn) => { const x = el.querySelector('[data-a=' + a + ']'); if (x) x.onclick = ev => { ev.stopPropagation(); fn(ev); }; return x; };
