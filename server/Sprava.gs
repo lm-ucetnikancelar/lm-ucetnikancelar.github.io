@@ -383,6 +383,7 @@ function apiUcetni_(p) {
 
 function prehledUcetni_() {
   const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+  try { migrace_(ss); } catch (e) { /* zkusí se příště */ }
   const tz = Session.getScriptTimeZone();
   const pr = ss.getSheetByName(LIST_PRIJEM);
   const zprac = dokladyProPrehled_(ss);

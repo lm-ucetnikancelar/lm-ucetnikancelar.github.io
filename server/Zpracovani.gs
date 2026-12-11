@@ -944,3 +944,30 @@ function smazatDuplicity_(doklady) {
   });
   return smazat.length;
 }
+
+/** Jednorázové opravy starších záznamů (spustí se samy při prvním otevření přehledu po aktualizaci). */
+function migrace_(ss) {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('MIGRACE') === '1') return;
+  const dk = pripravListDoklady_(ss);
+  if (dk.getLastRow() > 1) {
+    const rozsah = dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length);
+    const data = rozsah.getValues();
+    let zmena = false;
+    data.forEach(r => {
+      if (!r[DK.DOKLAD - 1]) return;
+      // „Cizí měna (Kč)“ – AI vrátila Kč místo CZK
+      const texty = String(r[DK.UPOZORNENI - 1] || '').split('; ').filter(Boolean);
+      const ciste = texty.filter(t => { const m = /^Cizí měna \((.*)\)$/.exec(t); return !(m && menaKod_(m[1]) === 'CZK'); });
+      const mena = r[DK.MENA - 1] === '' ? '' : menaKod_(r[DK.MENA - 1]);
+      if (ciste.length !== texty.length || mena !== r[DK.MENA - 1]) {
+        r[DK.UPOZORNENI - 1] = ciste.join('; ');
+        r[DK.MENA - 1] = mena;
+        if (!ciste.some(t => t.indexOf('AI: ') !== 0) && Number(r[DK.ZAVAZNOST - 1]) === 1) r[DK.ZAVAZNOST - 1] = 0;
+        zmena = true;
+      }
+    });
+    if (zmena) { rozsah.setValues(data); prepocitejMesice_(ss); }
+  }
+  props.setProperty('MIGRACE', '1');
+}

@@ -183,7 +183,7 @@ if (!p.s || !p.u) {
   const odkaz = location.origin + location.pathname + '?s=' + p.s + (p.d ? '&d=' + p.d : '') + '&u=' + p.u;
   if (!location.search && history.replaceState) history.replaceState(null, '', odkaz);
   navodPlocha($('plocha'), odkaz, 'lenka-ucetni-plocha-skryt');
-  try { data = JSON.parse(localStorage.getItem('lenka-ucetni-data')); if (data) vykresli(); } catch (e) { data = null; }
+  try { data = ocisti(JSON.parse(localStorage.getItem('lenka-ucetni-data'))); if (data) vykresli(); } catch (e) { data = null; }
   window.addEventListener('error', e => zprava('chyba', 'Chyba zobrazení: ' + e.message));
   volej('ucetni_prehled');
   $('obnovit').onclick = () => volej('ucetni_prehled', {}, $('obnovit'));
@@ -218,6 +218,21 @@ if (!p.s || !p.u) {
 function zprava(typ, text) { const z = $('zprava'); z.className = typ ? 'zprava ' + typ : ''; z.textContent = text; if (typeof prizpusobVysku === 'function') requestAnimationFrame(prizpusobVysku); }
 
 var nacita = 0;
+// „Cizí měna (Kč)“ není cizí měna – nikde nezobrazovat (Kč = CZK)
+function ocisti(d) {
+  if (!d || !d.doklady) return d;
+  d.doklady.forEach(x => {
+    const z = x.z; if (!z) return;
+    if (/^(kč|kc|kč\.|czk|)$/i.test(String(z.mena || '').trim())) z.mena = 'CZK';
+    if (!z.upozorneni) return;
+    const t = String(z.upozorneni).split('; ').filter(Boolean);
+    const c = t.filter(u => !/^Cizí měna \((kč|kc|kč\.|czk)\)$/i.test(u.trim()));
+    if (c.length === t.length) return;
+    z.upozorneni = c.join('; ');
+    if (z.zavaznost === 1 && !c.some(u => u.indexOf('AI:') !== 0)) z.zavaznost = 0;
+  });
+  return d;
+}
 async function volej(akce, extra, tlacitko) {
   if (tlacitko) tlacitko.disabled = true;
   if (!nacita++ && !data) zprava('info', 'Načítám doklady ze serveru…');
@@ -225,7 +240,7 @@ async function volej(akce, extra, tlacitko) {
   try {
     const nova = await Promise.race([api(p, Object.assign({ akce, u: p.u }, extra || {})),
       new Promise((_, ne) => setTimeout(() => ne(new Error('Server neodpověděl do 90 s. Zkuste ↻ Obnovit.')), 90000))]);
-    data = nova;
+    data = ocisti(nova);
     try { localStorage.setItem('lenka-ucetni-data', JSON.stringify(data)); } catch (e) { /* plná paměť nevadí */ }
     zprava('', '');
     vykresli();
