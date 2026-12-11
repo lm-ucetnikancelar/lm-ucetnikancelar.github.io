@@ -12,7 +12,26 @@
   <link rel="stylesheet" href="styl.css">
   <title>Doklady – přehled</title>
   <style>
-    .karta { max-width: 980px; }
+    .karta { max-width: 1800px; }
+    .rozdeleni { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+    .panel { position: sticky; top: 10px; height: calc(100vh - 20px); height: calc(100dvh - 20px); display: flex; flex-direction: column; border: 1px solid #e3e6ea; border-radius: 10px; padding: 8px; background: #fafbfc; }
+    .panel .lista { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+    .panel .lista b { flex: 1; }
+    .panel .lista button, .panel .lista a { font: inherit; font-size: .82rem; padding: 5px 10px; border-radius: 7px; border: 0; background: var(--svetla); color: var(--modra); cursor: pointer; text-decoration: none; }
+    .panel .lista button.aktivni { background: #ba9344; color: #fff; }
+    .panel iframe { flex: 1; width: 100%; border: 0; border-radius: 8px; background: #fff; }
+    .panel .prazdny { margin: auto; color: var(--seda); text-align: center; }
+    @media (max-width: 1099px) { .rozdeleni { grid-template-columns: 1fr; } .panel { display: none; } }
+    .dok.vybrany { outline: 2px solid #ba9344; outline-offset: -2px; }
+    .dok { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; cursor: pointer; }
+    .dok .prava { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+    .dok .prava .kc { font-size: 1.02rem; }
+    .dok .jemne { font: inherit; font-size: .8rem; padding: 4px 10px; border-radius: 7px; cursor: pointer; background: #fff; color: #13253d; border: 1px solid #c9d1da; white-space: nowrap; }
+    .dok .jemne:hover { border-color: #13253d; }
+    .dok .jemne.schvalit { color: #1a5e2b; border-color: #9fd0aa; }
+    .dok .info-ok { font-size: .78rem; color: #1a5e2b; background: #e6f4e8; border-radius: 7px; padding: 3px 8px; white-space: nowrap; border: 0; font-family: inherit; }
+    .dok .info-zauc { font-size: .78rem; color: #13253d; background: #eef1f5; border-radius: 7px; padding: 3px 8px; white-space: nowrap; }
+    .dok .uprava { grid-column: 1 / -1; cursor: default; }
     .filtry { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
     .filtry select, .filtry input, .uprava select, .uprava input { width: 100%; padding: 9px; border: 1px solid #d0d7de; border-radius: 8px; font: inherit; background: #fff; }
     @media (max-width: 700px) { .filtry { grid-template-columns: 1fr 1fr; } }
@@ -39,9 +58,6 @@
     .stitek.duplicita { background: #444; color: #fff; } .stitek.vraceno { background: #b3261e; color: #fff; }
     .dok.dup { opacity: .75; border-left-color: #444; background: #f4f4f4; }
     .dok .akce .vratit { background: #fff; color: #b3261e; border: 1px solid #e3b5b1; }
-    .dok .zauc { float: right; margin: 4px 0 4px 10px; font: inherit; font-weight: 700; font-size: .95rem; padding: 10px 16px; border-radius: 9px; border: 0; background: #13253d; color: #fff; cursor: pointer; }
-    .dok .zauc.zpet { background: var(--svetla); color: var(--modra); font-weight: 600; font-size: .82rem; padding: 6px 10px; }
-    .dok::after { content: ''; display: block; clear: both; }
     .nahled { position: fixed; inset: 0; background: rgba(10,20,35,.75); z-index: 50; display: flex; flex-direction: column; padding: 12px; }
     .nahled .lista { display: flex; gap: 8px; align-items: center; color: #fff; margin-bottom: 8px; flex-wrap: wrap; }
     .nahled .lista b { flex: 1; }
@@ -85,7 +101,8 @@
       <button data-zalozka="oznameni">Oznámení</button>
     </div>
 
-    <div id="z-doklady">
+    <div id="z-doklady" class="rozdeleni">
+     <div class="levy">
       <div class="filtry">
         <select id="obdobi">
           <option value="vse">Všechna období</option>
@@ -119,6 +136,8 @@
         <div id="kOznameni"></div>
         <button class="tlacitko zlate" id="oznamit">✉️ Odeslat e-maily hned</button>
       </div>
+     </div>
+     <aside class="panel" id="panel"><div class="prazdny">Klepněte na doklad vlevo,<br>zobrazí se tady.</div></aside>
     </div>
 
     <div id="z-mesice" hidden>
@@ -144,9 +163,9 @@ let data = null, vyber = [];
 const REZIMY = ['hotovost', 'faktury', 'zauctovane'];
 let rezim = 'hotovost';
 const RADY = {
-  hotovost: 'Paragony a účtenky. Po zaúčtování klepněte na <b>📗 Zaúčtováno</b>, doklad se přesune do Zaúčtovaných.',
-  faktury: 'Faktury, předpisy a smlouvy. <b>✓ Schváleno k proplacení</b> → odesílatel dostane e-mailem sestavu (denně kolem 15:00, nebo hned tlačítkem dole). Po zaúčtování <b>📗 Zaúčtováno</b>.',
-  zauctovane: 'Zaúčtované doklady. Omyl vrátíte tlačítkem <b>↶ Zpět mezi nezaúčtované</b>.',
+  hotovost: 'Paragony a účtenky. Po zaúčtování do účetní knihy klepněte pod částkou na <b>Zaúčtovat?</b>, doklad se přesune do Zaúčtovaných.',
+  faktury: 'Faktury, předpisy a smlouvy. Nejdřív <b>Schválit k proplacení</b> (odesílatel dostane e-mailem sestavu, denně kolem 15:00 nebo hned tlačítkem dole), po zaúčtování <b>Zaúčtovat?</b>.',
+  zauctovane: 'Zaúčtované doklady jsou jen ke čtení. Změna přes <b>✎ Upravit</b>, omyl vrátíte tlačítkem <b>↶ Vrátit mezi nezaúčtované</b>.',
 };
 const otevrene = new Set();
 
@@ -275,18 +294,25 @@ function radekDokladu(d, bezCasu) {
   const z = d.z;
   const el = document.createElement('div');
   const duplicita = !!(z && z.zpracovani === 'Duplicita');
-  el.className = 'dok' + (duplicita ? ' dup' : (z && z.zavaznost ? ' z' + z.zavaznost : '') + (z && z.kontrola ? ' ok' : ''));
   const zpracovano = z && (z.zpracovani === 'Hotovo' || duplicita);
+  const zauctovano = !!(z && z.zauctovano);
+  el.className = 'dok' + (duplicita ? ' dup' : (z && z.zavaznost ? ' z' + z.zavaznost : '') + (z && z.kontrola ? ' ok' : '')) + (vybrany === d.doklad ? ' vybrany' : '');
   const stitek = duplicita ? '<span class="stitek duplicita">Duplicita</span>'
     : zpracovano ? '<span class="stitek ' + z.druh + '">' + esc(DRUH[z.druh] || 'Jiné') + '</span>' + (z.vraceno ? ' <span class="stitek vraceno">↩ Vráceno</span>' : '')
     : '<span class="stitek ceka">' + (d.stav !== 'Hotovo' ? esc(d.stav) : z && /^Chyba/.test(z.zpracovani) ? 'Nezpracováno' : 'Zpracovává se') + '</span>';
-  const zauc = zpracovano && !duplicita ? (z.zauctovano
-    ? '<button class="zauc zpet" data-a="nezauctovat">↶ Zpět mezi nezaúčtované</button>'
-    : '<button class="zauc" data-a="zauctovat">📗 Zaúčtováno</button>') : '';
-  el.innerHTML = zauc + '<div class="r1">' + (bezCasu ? '' : '<span class="c">' + esc(d.cas) + '</span>') +
+  const faktura = zpracovano && z.druh !== 'hotovost';
+  const aktivni = zpracovano && !duplicita && !z.vraceno && !zauctovano;   // lze schvalovat / zaúčtovat
+
+  // Pravý sloupec: částka a pod ní stav / další krok
+  let prava = '<span class="kc">' + (zpracovano ? (z.mena && z.mena !== 'CZK' && typeof z.castka === 'number' ? z.castka + ' ' + esc(z.mena) : kc(z.castka)) : '') + '</span>';
+  if (faktura && z.kontrola) prava += '<button class="info-ok" data-a="zrusit" title="' + (z.oznameno ? 'Už oznámeno odesílateli' : 'Klepnutím zrušíte schválení') + '"' + (z.oznameno ? ' disabled' : '') + '>✓ Schváleno k proplacení ' + dt(z.kontrolaDne) + (z.oznameno ? ' · oznámeno' : '') + '</button>';
+  if (aktivni && faktura && !z.kontrola) prava += '<button class="jemne schvalit" data-a="zkontrolovat">Schválit k proplacení</button>';
+  if (aktivni && (!faktura || z.kontrola)) prava += '<button class="jemne" data-a="zauctovat">Zaúčtovat?</button>';
+  if (zauctovano) prava += '<span class="info-zauc">📗 Zaúčtováno ' + dt(z.zauctovano) + '</span>';
+
+  el.innerHTML = '<div class="levo"><div class="r1">' + (bezCasu ? '' : '<span class="c">' + esc(d.cas) + '</span>') +
     '<span class="n">' + esc(d.doklad) + '</span>' + stitek +
-    '<span class="k">' + (zpracovano && z.dodavatel ? '<b>' + esc(z.dodavatel) + '</b> · ' : '') + esc(d.kdo) + (d.stran > 1 ? ' · ' + d.stran + ' str.' : '') + '</span>' +
-    '<span class="kc">' + (zpracovano ? (z.mena && z.mena !== 'CZK' && typeof z.castka === 'number' ? z.castka + ' ' + esc(z.mena) : kc(z.castka)) : '') + '</span></div>' +
+    '<span class="k">' + (zpracovano && z.dodavatel ? '<b>' + esc(z.dodavatel) + '</b> · ' : '') + esc(d.kdo) + (d.stran > 1 ? ' · ' + d.stran + ' str.' : '') + '</span></div>' +
     (zpracovano ? '<div class="r2">' + [z.datum ? 'ze dne ' + dt(z.datum) : '', z.splatnost && z.druh !== 'hotovost' ? 'splatnost ' + dt(z.splatnost) : '',
       z.cislo ? 'č. ' + esc(z.cislo) : '', z.popis ? esc(z.popis) : '', z.uhrada ? esc(z.uhrada) : ''].filter(Boolean).join(' · ') + '</div>' : '') +
     (d.pozn ? '<div class="r2">💬 ' + esc(d.pozn) + '</div>' : '') +
@@ -295,32 +321,24 @@ function radekDokladu(d, bezCasu) {
     '<div class="akce"><button data-a="nahled">👁 Zobrazit</button>' +
     (z && z.original && z.original !== z.soubor ? '<button data-a="original">Originál</button>' : '') +
     (duplicita ? '<button data-a="neniduplicita">Není duplicita – vrátit mezi doklady</button>' : '') +
-    (zpracovano && !duplicita ? '<button data-a="upravit">Opravit údaje</button>' : '') +
-    (zpracovano && !duplicita && z.druh !== 'hotovost' && !z.vraceno ? (z.kontrola
-      ? '<button class="zk hotovo" data-a="zrusit"' + (z.oznameno ? ' disabled title="Už oznámeno odesílateli"' : ' title="Klepnutím zrušíte schválení"') + '>✓ Schváleno k proplacení ' + dt(z.kontrolaDne) + (z.oznameno ? ' · oznámeno ' + dt(z.oznameno) : '') + '</button>'
-      : '<button class="zk" data-a="zkontrolovat">✓ Schváleno k proplacení</button>') : '') +
-    (d.stav === 'Hotovo' && !duplicita && !(z && z.vraceno) ? '<button class="vratit" data-a="vratit">↩ Vrátit odesílateli</button>' : '') + '</div>';
-  const za = el.querySelector('[data-a=zauctovat]');
-  if (za) za.onclick = ev => volej('ucetni_zauctovat', { doklady: [d.doklad], ok: true }, ev.target).then(ok => ok && toast('Zaúčtováno – přesunuto do Zaúčtovaných'));
-  const nz = el.querySelector('[data-a=nezauctovat]');
-  if (nz) nz.onclick = ev => volej('ucetni_zauctovat', { doklady: [d.doklad], ok: false }, ev.target);
-  el.querySelector('[data-a=nahled]').onclick = () => nahled(d, false);
-  const orig = el.querySelector('[data-a=original]');
-  if (orig) orig.onclick = () => nahled(d, true);
-  const nd = el.querySelector('[data-a=neniduplicita]');
-  if (nd) nd.onclick = ev => volej('ucetni_neniduplicita', { doklad: d.doklad }, ev.target).then(ok => ok && toast('Vráceno mezi doklady'));
-  const vr = el.querySelector('[data-a=vratit]');
-  if (vr) vr.onclick = () => { if (otevrene.has('v' + d.doklad)) otevrene.delete('v' + d.doklad); else otevrene.add('v' + d.doklad); vykresli(); };
+    (zpracovano && !duplicita ? '<button data-a="upravit">' + (zauctovano ? '✎ Upravit' : 'Opravit údaje') + '</button>' : '') +
+    (zauctovano ? '<button data-a="nezauctovat">↶ Vrátit mezi nezaúčtované</button>' : '') +
+    (d.stav === 'Hotovo' && !duplicita && !zauctovano && !(z && z.vraceno) ? '<button class="vratit" data-a="vratit">↩ Vrátit odesílateli</button>' : '') +
+    '</div></div><div class="prava">' + prava + '</div>';
+
+  const na = (a, fn) => { const x = el.querySelector('[data-a=' + a + ']'); if (x) x.onclick = ev => { ev.stopPropagation(); fn(ev); }; return x; };
+  el.onclick = e => { if (!e.target.closest('button, a, input, select, .uprava')) nahled(d, false); };
+  na('nahled', () => nahled(d, false));
+  na('original', () => nahled(d, true));
+  na('zauctovat', ev => volej('ucetni_zauctovat', { doklady: [d.doklad], ok: true }, ev.target).then(ok => ok && toast('Zaúčtováno – přesunuto do Zaúčtovaných')));
+  na('nezauctovat', ev => volej('ucetni_zauctovat', { doklady: [d.doklad], ok: false }, ev.target));
+  na('neniduplicita', ev => volej('ucetni_neniduplicita', { doklad: d.doklad }, ev.target).then(ok => ok && toast('Vráceno mezi doklady')));
+  na('zkontrolovat', ev => volej('ucetni_kontrola', { doklady: [d.doklad], ok: true }, ev.target));
+  if (!(z && z.oznameno)) na('zrusit', ev => volej('ucetni_kontrola', { doklady: [d.doklad], ok: false }, ev.target));
+  const vr = na('vratit', () => { if (otevrene.has('v' + d.doklad)) otevrene.delete('v' + d.doklad); else otevrene.add('v' + d.doklad); vykresli(); });
   if (vr && otevrene.has('v' + d.doklad)) el.append(formularVraceni(d));
-  const b = el.querySelector('[data-a=zkontrolovat]');
-  if (b) b.onclick = ev => volej('ucetni_kontrola', { doklady: [d.doklad], ok: true }, ev.target);
-  const zr = el.querySelector('[data-a=zrusit]');
-  if (zr && !z.oznameno) zr.onclick = ev => volej('ucetni_kontrola', { doklady: [d.doklad], ok: false }, ev.target);
-  const u = el.querySelector('[data-a=upravit]');
-  if (u) {
-    u.onclick = () => { if (otevrene.has(d.doklad)) otevrene.delete(d.doklad); else otevrene.add(d.doklad); vykresli(); };
-    if (otevrene.has(d.doklad)) el.append(formularUpravy(d));
-  }
+  const u = na('upravit', () => { if (otevrene.has(d.doklad)) otevrene.delete(d.doklad); else otevrene.add(d.doklad); vykresli(); });
+  if (u && otevrene.has(d.doklad)) el.append(formularUpravy(d));
   return el;
 }
 
@@ -374,12 +392,15 @@ function vykresliKontrolu() {
   $('oznamit').hidden = !neozn.length;
 }
 
-/** Náhled dokladu přímo v aplikaci (Disk „preview“), bez nové karty. */
+/** Náhled dokladu: na širokém displeji v pravém panelu, na úzkém přes celou obrazovku. */
+var vybrany = '';
 function nahled(d, original) {
-  zavriNahled();
   const id = u => (/\/d\/([A-Za-z0-9_-]{10,})/.exec(u || '') || /[?&]id=([A-Za-z0-9_-]{10,})/.exec(u || '') || [])[1];
   const upr = d.url, orig = d.z && d.z.original && d.z.original !== d.z.soubor ? d.z.original : '';
-  const box = document.createElement('div'); box.className = 'nahled'; box.id = 'nahled';
+  const panel = $('panel'), siroky = getComputedStyle(panel).display !== 'none';
+  zavriNahled();
+  let box;
+  if (siroky) { box = panel; } else { box = document.createElement('div'); box.className = 'nahled'; box.id = 'nahled'; document.body.append(box); }
   box.innerHTML = '<div class="lista"><b>' + esc(d.doklad) + ' · ' + esc(d.kdo) + '</b>' +
     (orig ? '<button data-v="u">Upravený</button><button data-v="o">Originál</button>' : '') +
     '<a target="_blank" data-v="nova">Otevřít v nové kartě</a><button data-v="x">✕ Zavřít</button></div><iframe allow="autoplay"></iframe>';
@@ -389,11 +410,14 @@ function nahled(d, original) {
     box.querySelector('[data-v=nova]').href = url;
     box.querySelectorAll('[data-v=u],[data-v=o]').forEach(b => b.classList.toggle('aktivni', (b.dataset.v === 'o') === !!o));
   };
-  box.onclick = e => { if (e.target === box) zavriNahled(); };
-  box.querySelector('[data-v=x]').onclick = zavriNahled;
+  if (!siroky) box.onclick = e => { if (e.target === box) zavriNahled(); };
+  box.querySelector('[data-v=x]').onclick = () => { zavriNahled(); if (siroky) { panel.innerHTML = '<div class="prazdny">Klepněte na doklad vlevo,<br>zobrazí se tady.</div>'; vybrany = ''; oznacVybrany(); } };
   if (orig) { box.querySelector('[data-v=u]').onclick = () => ukaz(false); box.querySelector('[data-v=o]').onclick = () => ukaz(true); }
-  document.body.append(box);
   ukaz(original && orig);
+  vybrany = d.doklad; oznacVybrany();
+}
+function oznacVybrany() {
+  document.querySelectorAll('#seznam .dok').forEach(x => x.classList.toggle('vybrany', x.querySelector('.n') && x.querySelector('.n').textContent === vybrany));
 }
 function zavriNahled() { const n = $('nahled'); if (n) n.remove(); }
 
