@@ -156,7 +156,17 @@ if (!p.s || !p.a) {
   $('aiZnovu').onclick = ev => volej('sprava_ai_znovu', {}, ev.target).then(ok => ok && toast('Zařazeno znovu ke zpracování'));
   $('aktualizovat').onclick = async ev => {
     ev.target.textContent = 'Aktualizuji… (až 1 minuta)';
+    const stav = $('aktualizaceStav');
     if (await volej('sprava_aktualizovat', {}, ev.target) && data.aktualizace) { zprava('ok', data.aktualizace); toast('Server aktualizován'); }
+    else if (!data || !data.aktualizace) {
+      // Chyba zůstane pod tlačítkem, dokud se stránka neobnoví (dá se označit a zkopírovat)
+      stav.innerHTML = '';
+      const t = document.createElement('b'); t.style.color = '#b42318'; t.style.userSelect = 'text';
+      t.textContent = 'Chyba aktualizace: ' + $('zprava').textContent + ' ';
+      const k = document.createElement('button'); k.type = 'button'; k.textContent = 'Kopírovat chybu';
+      k.onclick = () => kopiruj(t.textContent, k);
+      stav.append(t, k); stav.dataset.chyba = '1';
+    }
     ev.target.textContent = '⟳ Aktualizovat server';
   };
   $('ulozitMax').onclick = async ev => { if (await volej('sprava_max', { mb: $('maxMb').value }, ev.target)) toast('Uloženo'); };
@@ -248,7 +258,7 @@ function vykresli() {
       (ai.posledniChyba ? '<br><small>Poslední problém: ' + esc(ai.posledniChyba) + '</small>' : '') : '⚠️ Vypnuto – vložte klíč.';
     $('aiUlozit').textContent = ai.klic ? 'Změnit klíč' : 'Uložit klíč a zapnout';
     $('aiZnovu').hidden = !ai.chyby;
-    $('aktualizaceStav').textContent = data.aktualizace && !/^Hotovo/.test(data.aktualizace) ? 'Naposledy: ' + data.aktualizace : '';
+    if (!$('aktualizaceStav').dataset.chyba) $('aktualizaceStav').textContent = data.aktualizace && !/^Hotovo/.test(data.aktualizace) ? 'Naposledy: ' + data.aktualizace : '';
   }
   $('doklady').innerHTML = data.doklady.length ? data.doklady.map(d =>
     '<div class="dokl">' + esc(d.cas) + ' · <b>' + esc(d.kdo) + '</b> · ' +
