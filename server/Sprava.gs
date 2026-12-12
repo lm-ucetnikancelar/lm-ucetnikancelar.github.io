@@ -23,10 +23,10 @@ const LIST_PRIJEM = 'Příjem';
 // Odesílatel = firma/organizace s vlastním odkazem. Pozná se jen podle odkazu (ne podle e-mailu).
 // ORG_* = organizace (škola), na kterou musí být doklady vystavené – kontrola odběratele na dokladech.
 const OD = { JMENO: 1, AKTIVNI: 2, ODKAZ: 3, SLOZKA: 4, POSLEDNI: 5, POCET: 6, POZNAMKA: 7, KOD: 8, EMAIL: 9,
-  ORG_ICO: 10, ORG_NAZEV: 11, ORG_ADRESA: 12, ORG_DIC: 13 };
+  ORG_ICO: 10, ORG_NAZEV: 11, ORG_ADRESA: 12, ORG_DIC: 13, OSOBY: 14 };
 const OD_HLAVICKA = ['Jméno odesílatele', 'Aktivní', 'Osobní odkaz', 'Složka na Disku',
   'Naposledy odesláno', 'Počet dokladů', 'Poznámka', 'Kód', 'E-mail(y)',
-  'IČO organizace', 'Název organizace', 'Sídlo organizace', 'DIČ organizace'];
+  'IČO organizace', 'Název organizace', 'Sídlo organizace', 'DIČ organizace', 'Osoby (kdo posílá)'];
 // Sloupce listu Příjem
 const PR = { CAS: 1, KDO: 2, DOKLAD: 3, STRAN: 4, NAZEV: 5, KB: 6, POZN: 7, SOUBOR: 8, UID: 9, STAV: 10, STRANKY: 11, POSILA: 12 };
 const PR_HLAVICKA = ['Přijato', 'Odesílatel', 'Doklad', 'Stran', 'Název souboru', 'Velikost (kB)',
@@ -218,6 +218,12 @@ function apiSprava_(p) {
       sh.getRange(r, OD.ORG_ICO, 1, 4).setNumberFormat('@').setValues([[ico, org.nazev, org.adresa, org.dic || '']]);
       return prehled_(sh);
     }
+    case 'sprava_osoba_odebrat': {
+      const r = radekPodleKodu_(sh, p.k);
+      const jmeno = String(p.jmeno || '').trim();
+      ulozOsoby_(sh, r, nactiOsoby_(sh, r).filter(x => x !== jmeno));
+      return prehled_(sh);
+    }
     case 'sprava_ai_klic': ulozKlicAi_(p.klic); return prehled_(sh);
     case 'sprava_ai_znovu': znovuZpracovat_(); return prehled_(sh);
     case 'sprava_max': {
@@ -248,6 +254,7 @@ function prehled_(sh) {
         pocet: Number(r[OD.POCET - 1]) || 0, email: String(r[OD.EMAIL - 1] || ''),
         org: r[OD.ORG_ICO - 1] ? { ico: String(r[OD.ORG_ICO - 1]), nazev: String(r[OD.ORG_NAZEV - 1]),
           adresa: String(r[OD.ORG_ADRESA - 1]), dic: String(r[OD.ORG_DIC - 1]) } : null,
+        osoby: rozdelOsoby_(r[OD.OSOBY - 1]),
       });
     });
   }
@@ -474,6 +481,21 @@ function hlavickaOdesilatelu_(sh) {
   if (sh.getRange(1, OD_HLAVICKA.length).getValue() === OD_HLAVICKA[OD_HLAVICKA.length - 1]) return;
   sh.getRange(1, 1, 1, OD_HLAVICKA.length).setValues([OD_HLAVICKA])
     .setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff');
+}
+
+// Osoby, které posílají za odesílatele (školu): přidávají se samy na odkazu školy, ve Správě jdou odebrat
+function rozdelOsoby_(t) { return String(t || '').split(';').map(x => x.trim()).filter(Boolean); }
+function nactiOsoby_(sh, radek) { return rozdelOsoby_(sh.getRange(radek, OD.OSOBY).getValue()); }
+function ulozOsoby_(sh, radek, osoby) {
+  hlavickaOdesilatelu_(sh);
+  sh.getRange(radek, OD.OSOBY).setValue(osoby.slice(0, 50).join('; '));
+}
+function platneJmenoOsoby_(t) { return /^[\p{L}][\p{L}'’.-]+(?: +[\p{L}][\p{L}'’.-]+)+$/u.test(t) && t.length <= 80; }
+/** Přidá osobu k odesílateli, pokud tam ještě není (bez ohledu na velikost písmen). Vrací seznam. */
+function pridejOsobu_(sh, radek, jmeno) {
+  const osoby = nactiOsoby_(sh, radek);
+  if (!osoby.some(x => x.toLowerCase() === jmeno.toLowerCase())) { osoby.push(jmeno); ulozOsoby_(sh, radek, osoby); }
+  return osoby;
 }
 
 /** Jeden nebo víc e-mailů (oddělené čárkou, středníkem nebo mezerou) → „a@b.cz, c@d.cz“. */

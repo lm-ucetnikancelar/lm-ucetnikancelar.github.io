@@ -191,7 +191,8 @@ function vykresli() {
     r.innerHTML = '<div class="jmeno">' + esc(o.jmeno) + '</div>' +
       '<div class="info">Dokladů: ' + o.pocet + (o.posledni ? ' · naposledy ' + esc(o.posledni) : '') + (o.aktivni ? '' : ' · ZABLOKOVÁN') +
         (o.email ? ' · ✉️ ' + esc(o.email) : ' · ⚠️ bez e-mailu') +
-        (o.org ? '<br>🏫 ' + esc(o.org.nazev) + ', IČO ' + esc(o.org.ico) : '<br>⚠️ Bez organizace – na dokladech se nekontroluje odběratel (Více…)') + '</div>' +
+        (o.org ? '<br>🏫 ' + esc(o.org.nazev) + ', IČO ' + esc(o.org.ico) : '<br>⚠️ Bez organizace – na dokladech se nekontroluje odběratel (Více…)') +
+        '<br>👤 ' + ((o.osoby || []).length ? esc(o.osoby.join(', ')) : 'zatím nikdo (lidé se přidají sami na odkazu)') + '</div>' +
       '<button class="tlacitko zlate male" data-a="sdilet">📤 Poslat odkaz</button>' +
       '<button class="tlacitko vedlejsi male" data-a="kopirovat">Kopírovat odkaz</button>' +
       '<button class="tlacitko vedlejsi male" data-a="vice">Více…</button>' +
@@ -201,6 +202,10 @@ function vykresli() {
       '<button class="tlacitko vedlejsi male" data-a="prejmenovat">Přejmenovat</button>' +
       '<div style="display:flex;gap:8px;margin-top:6px"><input type="text" inputmode="email" data-a="email" placeholder="E-mail(y) pro oznámení, víc oddělit čárkou" value="' + esc(o.email || '') + '">' +
       '<button class="tlacitko hlavni male" data-a="ulozitEmail" style="margin:0">Uložit</button></div>' +
+      '<h3 style="margin:14px 0 4px">Kdo posílá</h3>' +
+      '<p class="rada" style="margin:0 0 6px">Lidé se přidávají sami na odkazu („Jsem nový odesílatel“). Tady je můžete odebrat.</p>' +
+      ((o.osoby || []).map((x, i) => '<div style="display:flex;gap:8px;align-items:center;margin:4px 0"><span style="flex:1">👤 ' + esc(x) + '</span>' +
+        '<button class="tlacitko vedlejsi male" data-osoba="' + i + '" style="margin:0">Odebrat</button></div>').join('') || '<p class="rada">Zatím nikdo.</p>') +
       '<h3 style="margin:14px 0 4px">Organizace (odběratel na dokladech)</h3>' +
       '<p class="rada" style="margin:0 0 6px">Na tuto organizaci musí být vystavené faktury a smlouvy. Stačí IČO a „Načíst z ARES“, název a sídlo se doplní samy.</p>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><input type="text" inputmode="numeric" data-a="ico" placeholder="IČO" value="' + esc(o.org ? o.org.ico : '') + '" style="flex:1;min-width:110px">' +
@@ -230,6 +235,8 @@ function vykresli() {
     r.querySelector('[data-a=ulozitEmail]').onclick = ev => !emailyOk(r.querySelector('[data-a=email]').value)
       ? zprava('chyba', 'E-mail není celý (chybí @ a doména, např. jan@seznam.cz). Víc e-mailů oddělte čárkou.') : volej('sprava_email', { k: o.k, email: r.querySelector('[data-a=email]').value }, ev.target)
       .then(ok => ok && toast('E-mail uložen'));
+    r.querySelectorAll('[data-osoba]').forEach(b => b.onclick = ev =>
+      volej('sprava_osoba_odebrat', { k: o.k, jmeno: o.osoby[b.dataset.osoba] }, ev.target).then(ok => ok && toast('Odebráno')));
     const pole = a => r.querySelector('[data-a=' + a + ']').value.trim();
     r.querySelector('[data-a=ares]').onclick = ev => volej('sprava_organizace', { k: o.k, ico: pole('ico'), ares: true }, ev.target)
       .then(ok => ok && toast(pole('ico') ? 'Organizace načtena z ARES a uložena' : 'Organizace odebrána'));

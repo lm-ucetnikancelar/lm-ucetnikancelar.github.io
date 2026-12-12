@@ -49,7 +49,15 @@ function apiOdesilatel_(p) {
 
   switch (p.akce) {
     case 'odesilatel':
-      return { jmeno: od.jmeno, maxMb: cfg.maxMb, pripony: cfg.pripony };
+      return { jmeno: od.jmeno, maxMb: cfg.maxMb, pripony: cfg.pripony, osoby: od.osoby };
+
+    case 'pridat_osobu': {
+      // Nový člověk, který posílá za tuto školu (přidá se sám na jejím odkazu)
+      const jmeno = String(p.jmeno || '').replace(/\s+/g, ' ').trim();
+      if (!platneJmenoOsoby_(jmeno)) throw new Error('Zadejte jméno i příjmení, např. Jana Nováková.');
+      const sh = SpreadsheetApp.openById(prop_('SPREADSHEET_ID')).getSheetByName(LIST_ODESILATELE);
+      return { osoby: pridejOsobu_(sh, od.radek, jmeno) };
+    }
 
     case 'zacni': {
       // Jednorázová adresa pro přímé nahrání jedné stránky na Disk
@@ -169,6 +177,9 @@ function dokladHotovy_(od, p) {
     pr.appendRow([ted, od.jmeno, doklad, soubory.length, nazev, kb,
       String(p.poznamka || '').slice(0, 500), url, p.uid, stav, stranky, String(p.posila || '').replace(/\s+/g, ' ').trim().slice(0, 80)]);
     const sh = ss.getSheetByName(LIST_ODESILATELE);
+    // Kdo posílá a ještě není u školy (např. přidal se bez signálu) → přidat
+    const posila = String(p.posila || '').replace(/\s+/g, ' ').trim();
+    if (platneJmenoOsoby_(posila)) pridejOsobu_(sh, od.radek, posila);
     sh.getRange(od.radek, OD.POSLEDNI).setValue(ted);
     sh.getRange(od.radek, OD.POCET).setValue((Number(sh.getRange(od.radek, OD.POCET).getValue()) || 0) + 1);
     CacheService.getScriptCache().put('u_' + p.uid, nazev, 21600);
@@ -342,7 +353,7 @@ function najdiOdesilatele_(kod) {
     const r = data[i];
     if (r[OD.KOD - 1] === kod || (!r[OD.KOD - 1] && tokenZOdkazu_(r[OD.ODKAZ - 1]) === kod)) {
       if (r[OD.AKTIVNI - 1] !== true || !String(r[OD.JMENO - 1]).trim()) return null;
-      return { jmeno: String(r[OD.JMENO - 1]).trim(), slozkaUrl: r[OD.SLOZKA - 1], radek: i + 2 };
+      return { jmeno: String(r[OD.JMENO - 1]).trim(), slozkaUrl: r[OD.SLOZKA - 1], radek: i + 2, osoby: rozdelOsoby_(r[OD.OSOBY - 1]) };
     }
   }
   return null;

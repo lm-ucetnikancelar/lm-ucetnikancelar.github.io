@@ -26,9 +26,14 @@
 
     <!-- Kdo posílá: povinné jméno a příjmení, telefon si ho pamatuje (odkaz může použít i zástup) -->
     <div id="kdoZadat" hidden style="margin-bottom:14px">
-      <label for="kdoJmeno"><b>Kdo posílá?</b> Napište své jméno a příjmení (stačí jednou, telefon si ho zapamatuje).</label>
-      <input type="text" id="kdoJmeno" autocomplete="name" autocapitalize="words" placeholder="Jméno Příjmení" style="margin-top:6px">
-      <button class="tlacitko hlavni" id="kdoUlozit">Pokračovat</button>
+      <p style="margin:0 0 8px"><b>Kdo posílá?</b> <span id="kdoPokyn">Vyberte své jméno</span> (stačí jednou, telefon si ho zapamatuje).</p>
+      <div id="kdoSeznam"></div>
+      <button class="tlacitko vedlejsi" id="kdoNovy" hidden>➕ Jsem nový odesílatel</button>
+      <div id="kdoNovyBox">
+        <label for="kdoJmeno">Napište své jméno a příjmení:</label>
+        <input type="text" id="kdoJmeno" autocomplete="name" autocapitalize="words" placeholder="Jméno Příjmení" style="margin-top:6px">
+        <button class="tlacitko hlavni" id="kdoUlozit">Pokračovat</button>
+      </div>
     </div>
     <p id="kdoInfo" class="kdo" hidden>👤 Posílá: <b id="kdoText"></b> · <a href="#" id="kdoZmenit">změnit</a></p>
 
@@ -80,6 +85,8 @@ let maxMb = 25;
 let koncept = null;          // rozpracovaný doklad
 const doklady = [];          // odeslané doklady (fronta): {uid, stav, stranky, poznamka, cislo, text, nazev}
 let poradi = 0, bezi = 0, primeOk = true, primeChyby = 0, overeno = null;
+let zmenaKdo = false, novyKdo = false, osoby = [], kdoVPameti = '';   // kdo posílá (osoba napárovaná ke škole)
+const KLIC_KDO = 'lenka-posila-' + p.k;
 
 // ---------------------------------------------------------------- úschova
 const uschova = (() => {
@@ -115,10 +122,10 @@ if (!p.s || !p.k) {
   document.getElementById('aplikace').hidden = false;
   pripojManifest('manifest.webmanifest');
   const info = JSON.parse(localStorage.getItem('lenka-info') || '{}');
-  if (info.k === p.k) { document.getElementById('jmeno').textContent = info.jmeno; maxMb = info.maxMb || maxMb; }
+  if (info.k === p.k) { document.getElementById('jmeno').textContent = info.jmeno; maxMb = info.maxMb || maxMb; osoby = info.osoby || []; }
   api(p, { akce: 'odesilatel', k: p.k }).then(d => {
-    document.getElementById('jmeno').textContent = d.jmeno; maxMb = d.maxMb;
-    localStorage.setItem('lenka-info', JSON.stringify({ k: p.k, jmeno: d.jmeno, maxMb: d.maxMb }));
+    document.getElementById('jmeno').textContent = d.jmeno; maxMb = d.maxMb; osoby = d.osoby || []; vykresli();
+    localStorage.setItem('lenka-info', JSON.stringify({ k: p.k, jmeno: d.jmeno, maxMb: d.maxMb, osoby }));
   }).catch(e => { if (e.trvala) zprava('chyba', e.message); });
 
   const odkaz = location.origin + location.pathname + '?s=' + p.s + (p.d ? '&d=' + p.d : '') + '&k=' + p.k;
@@ -133,9 +140,9 @@ if (!p.s || !p.k) {
   document.getElementById('zahodit').addEventListener('click', zahodit);
   document.getElementById('kdoUlozit').addEventListener('click', ulozKdo);
   document.getElementById('kdoJmeno').addEventListener('keydown', e => { if (e.key === 'Enter') ulozKdo(); });
-  document.getElementById('kdoZmenit').addEventListener('click', e => {
-    e.preventDefault(); zmenaKdo = true; document.getElementById('kdoJmeno').value = posila(); vykresli();
-    setTimeout(() => document.getElementById('kdoJmeno').focus(), 50);
+  document.getElementById('kdoZmenit').addEventListener('click', e => { e.preventDefault(); zmenaKdo = true; novyKdo = false; vykresli(); });
+  document.getElementById('kdoNovy').addEventListener('click', () => {
+    novyKdo = true; vykresli(); setTimeout(() => document.getElementById('kdoJmeno').focus(), 50);
   });
   addEventListener('beforeunload', e => { if (cekajici()) { e.preventDefault(); e.returnValue = ''; } });
   addEventListener('online', () => { vsechnyStranky().forEach(s => { if (s.stav === 'chyba' && !s.trvala) { s.stav = 'ceka'; s.pokus = 0; } }); pumpa(); });
@@ -154,17 +161,21 @@ if (!p.s || !p.k) {
 }
 
 // ---------------------------------------------------------------- kdo posílá
-let zmenaKdo = false;
-const KLIC_KDO = 'lenka-posila-' + p.k;
 function posila() { try { return localStorage.getItem(KLIC_KDO) || ''; } catch (e) { return ''; } }
 function platneJmeno(t) { return /^[\p{L}][\p{L}'’.-]+(?: +[\p{L}][\p{L}'’.-]+)+$/u.test(t); }
 function ulozKdo() {
   const t = document.getElementById('kdoJmeno').value.replace(/\s+/g, ' ').trim();
   if (!platneJmeno(t)) { zprava('chyba', 'Napište jméno i příjmení, např. Jana Nováková.'); return; }
-  try { localStorage.setItem(KLIC_KDO, t); } catch (e) { /* soukromé okno: platí do zavření */ }
-  kdoVPameti = t; zmenaKdo = false; zprava('', ''); vykresli();
+  // Napárovat ke škole (bez signálu se přidá s prvním dokladem)
+  if (!osoby.some(x => x.toLowerCase() === t.toLowerCase())) osoby.push(t);
+  api(p, { akce: 'pridat_osobu', k: p.k, jmeno: t }).then(d => { if (d && d.osoby) osoby = d.osoby; }).catch(() => {});
+  document.getElementById('kdoJmeno').value = '';
+  vyberKdo(t);
 }
-let kdoVPameti = '';
+function vyberKdo(t) {
+  try { localStorage.setItem(KLIC_KDO, t); } catch (e) { /* soukromé okno: platí do zavření */ }
+  kdoVPameti = t; zmenaKdo = false; novyKdo = false; zprava('', ''); vykresli();
+}
 function kdo() { return posila() || kdoVPameti; }
 
 // ---------------------------------------------------------------- doklad v telefonu
@@ -360,6 +371,18 @@ function vykresliHned() {
   document.getElementById('kdoZadat').hidden = !zadat;
   document.getElementById('kdoInfo').hidden = zadat;
   document.getElementById('kdoText').textContent = jmeno;
+  if (zadat) {
+    const sez = document.getElementById('kdoSeznam'), mam = osoby.length > 0;
+    sez.innerHTML = '';
+    osoby.forEach(o => {
+      const b = document.createElement('button');
+      b.className = 'tlacitko ' + (o === jmeno ? 'hlavni' : 'vedlejsi'); b.textContent = '👤 ' + o;
+      b.onclick = () => vyberKdo(o); sez.append(b);
+    });
+    document.getElementById('kdoPokyn').textContent = mam ? 'Vyberte své jméno' : 'Napište své jméno a příjmení';
+    document.getElementById('kdoNovy').hidden = !mam || novyKdo;
+    document.getElementById('kdoNovyBox').hidden = mam && !novyKdo;
+  }
   document.getElementById('zacatek').hidden = n > 0 || zadat;
   document.getElementById('rozpracovano').hidden = n === 0;
   document.getElementById('odeslat').disabled = zadat;
