@@ -26,6 +26,12 @@
   .org-osoba span { flex: 1; }
   .org-osoba button { background: none; border: 0; color: #a33; cursor: pointer; font-size: .85rem; padding: 2px 4px; }
   .org-detail input { padding: 7px 9px; font-size: .9rem; }
+  .org { transition: opacity .2s, filter .2s; }
+  .org.otevrena { border-color: #13253d; box-shadow: 0 4px 16px rgba(19,37,61,.18); }
+  .org.otevrena .org-radek { background: #13253d; color: #fff; }
+  .org.otevrena .org-meta, .org.otevrena .org-sipka { color: #d9dee6; }
+  #seznam.zamereno .org:not(.otevrena) { opacity: .35; filter: blur(1px) grayscale(1); }
+  #seznam.zamereno .org:not(.otevrena):hover { opacity: .8; filter: none; }
 </style>
 </head>
 <body>
@@ -104,7 +110,8 @@
 'use strict';
 const p = parametry('lenka-sprava');
 let data = null;
-const otevreneOrg = new Set();   // rozbalené organizace (zůstanou rozbalené po obnovení seznamu)
+const otevreneOrg = new Set();   // rozbalená organizace (vždy nejvýš jedna, zůstane rozbalená po obnovení seznamu)
+const prejmenovano = new Set();
 
 const $ = id => document.getElementById(id);
 function zprava(typ, text) { const z = $('zprava'); z.className = typ ? 'zprava ' + typ : ''; z.textContent = text; }
@@ -116,6 +123,7 @@ async function volej(akce, extra, tlacitko) {
     data = await api(p, Object.assign({ akce, a: p.a }, extra || {}));
     localStorage.setItem('lenka-sprava-data', JSON.stringify(data));
     vykresli();
+    setTimeout(dopojmenuj, 0);
     return true;
   } catch (e) {
     zprava('chyba', e.message);
@@ -159,6 +167,8 @@ if (!p.s || !p.a) {
     const ico = $('noveIco').value.replace(/\D/g, '');
     if (!jmeno && !ico) { chyba('Napište název organizace nebo její IČO.'); return; }
     if (ico && !icoOk(ico)) { chyba('IČO ' + ico + ' není platné (8 číslic, kontrolní číslice nesedí).'); return; }
+    const uz = ico && data && data.odesilatele.find(o => o.org && o.org.ico === ('00000000' + ico).slice(-8) && !jeStary(o));
+    if (uz) { chyba('Organizace s IČO ' + uz.org.ico + ' už v seznamu je: ' + uz.jmeno + '.'); return; }
     // Bez názvu: dočasný název, po načtení z ARES se přejmenuje na název organizace
     const docasny = !jmeno;
     if (docasny) jmeno = 'IČO ' + ico;
@@ -170,8 +180,7 @@ if (!p.s || !p.a) {
       if (!(await volej('sprava_organizace', { k: nova.k, ico, ares: true }, ev.target))) return;
       const o = data.odesilatele.find(x => x.k === nova.k);
       if (docasny && o && o.org && o.org.nazev) {
-        const kratky = o.org.nazev.replace(/,?\s*(příspěvková organizace|p\.\s*o\.)\s*$/i, '').trim().slice(0, 80);
-        await volej('sprava_prejmenovat', { k: nova.k, jmeno: kratky }, ev.target);
+        await volej('sprava_prejmenovat', { k: nova.k, jmeno: kratkyNazev(o.org.nazev) }, ev.target);
       }
     }
     toast('Organizace přidána. Přidejte odesílatele nebo jim pošlete odkaz.');
@@ -212,6 +221,21 @@ async function posli(text, predmet, email) {
   toast('Otevřel se Gmail se zprávou. Text je i ve schránce (Ctrl+V do SMS/WhatsApp).');
 }
 
+/** Záznam ze starší verze, kde řádek byl člověk (jméno a příjmení), ne organizace. */
+function jeStary(o) {
+  return !(o.osoby || []).length && /^\S+ \S+$/.test(o.jmeno) && !/^IČO /.test(o.jmeno) && !/škol|firma|s\.r\.o|a\.s\.|obec|město|spol/i.test(o.jmeno);
+}
+/** Organizace založená jen s IČO, které se nepovedlo přejmenovat podle ARES → přejmenovat. */
+/** Návrh krátkého názvu z ARES: „Základní škola a Mateřská škola Libotenice, příspěvková organizace“ → „ZŠ a MŠ Libotenice“. */
+function kratkyNazev(n) {
+  return String(n).replace(/,?\s*(příspěvková organizace|p\.\s*o\.)\s*$/i, '')
+    .replace(/Základní škola/gi, 'ZŠ').replace(/Mateřská škola/gi, 'MŠ').replace(/Střední škola/gi, 'SŠ')
+    .replace(/Základní umělecká škola/gi, 'ZUŠ').replace(/Školní jídelna/gi, 'ŠJ').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+function dopojmenuj() {
+  (data && data.odesilatele || []).filter(o => o.org && o.org.nazev && o.jmeno === 'IČO ' + o.org.ico && !prejmenovano.has(o.k))
+    .slice(0, 1).forEach(o => { prejmenovano.add(o.k); volej('sprava_prejmenovat', { k: o.k, jmeno: kratkyNazev(o.org.nazev) }); });
+}
 function chyba(text) { zprava('chyba', text); toast(text); $('zprava').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 function icoOk(c) { c = ('00000000' + c).slice(-8); let s = 0; for (let i = 0; i < 7; i++) s += c[i] * (8 - i); return (11 - s % 11) % 10 === Number(c[7]); }
 function emailyOk(t) { return String(t || '').split(/[\s,;]+/).filter(Boolean).every(e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)); }
@@ -224,7 +248,8 @@ function vykresli() {
   data.odesilatele.forEach(o => {
     const r = document.createElement('div');
     const osoby = (o.osoby || []).map(x => typeof x === 'string' ? { jmeno: x, email: '' } : x);
-    const stary = !osoby.length && /^\S+ \S+$/.test(o.jmeno) && !/škol|firma|s\.r\.o|a\.s\.|obec|město|spol/i.test(o.jmeno);
+    const stary = jeStary(o);
+    const cile = data.odesilatele.filter(x => x.k !== o.k && !jeStary(x));
     const otevrena = otevreneOrg.has(o.k);
     r.className = 'radek org' + (o.aktivni ? '' : ' vypnuty') + (otevrena ? ' otevrena' : '');
     r.innerHTML = '<div class="org-radek" data-a="rozbalit"><span class="org-sipka">▶</span>' +
@@ -232,12 +257,19 @@ function vykresli() {
       '<span class="org-meta">' + (o.org ? 'IČO ' + esc(o.org.ico) : '⚠️ bez IČO') + (stary ? ' · ⚠️ převést' : '') +
         ' · 👤 ' + osoby.length + ' · ' + o.pocet + ' dokl.' + (o.aktivni ? '' : ' · vypnuta') + '</span></div>' +
       '<div class="org-detail"' + (otevrena ? '' : ' hidden') + '>' +
-      '<div class="info">' + (o.org ? esc(o.org.nazev) + (o.org.adresa ? ', ' + esc(o.org.adresa) : '') : '⚠️ Chybí IČO – na dokladech se nekontroluje odběratel (Více…)') +
+      '<div class="info">' + (o.org ? 'Úplný název (z ARES, pro kontrolu dokladů): ' + esc(o.org.nazev) + (o.org.adresa ? ', ' + esc(o.org.adresa) : '') : '⚠️ Chybí IČO – na dokladech se nekontroluje odběratel (Více…)') +
         (o.posledni ? '<br>Naposledy odesláno ' + esc(o.posledni) : '') + '</div>' +
+      (stary ? '' : '<div style="display:flex;gap:8px;align-items:center;margin:4px 0 8px"><label style="white-space:nowrap;font-weight:600">Zobrazovat jako:</label>' +
+        '<input type="text" data-a="zobrazit" value="' + esc(o.jmeno) + '" style="flex:1;min-width:0">' +
+        '<button class="tlacitko vedlejsi male" data-a="zobrazitUlozit" style="margin:0">Uložit</button></div>') +
       (stary ? '<div class="zprava" style="display:block;background:#fdf3dc;margin:8px 0;padding:10px;border-radius:8px">Záznam ze starší verze: <b>' + esc(o.jmeno) + '</b> je člověk, ne organizace. ' +
-        'Napište, pod jakou organizaci patří, a klepněte na Převést. Organizace dostane tento název, ' + esc(o.jmeno) + ' bude její odesílatel a odkaz i doklady zůstanou.' +
-        '<div style="display:flex;gap:8px;margin-top:6px"><input type="text" data-a="prevestNazev" placeholder="Název organizace (krátce)" value="' + esc(o.org ? o.org.nazev : '') + '">' +
-        '<button class="tlacitko hlavni male" data-a="prevest" style="margin:0">Převést</button></div></div>' : '') +
+        (cile.length && !o.pocet ? '<div style="margin-top:8px"><b>a)</b> Patří do organizace, která už v seznamu je: přesune se do ní jako odesílatel a tento záznam zmizí.' +
+          '<div style="display:flex;gap:8px;margin-top:6px"><select data-a="cil" style="flex:1;min-width:0;padding:7px">' +
+          cile.map(x => '<option value="' + esc(x.k) + '"' + (o.org && x.org && x.org.ico === o.org.ico ? ' selected' : '') + '>' + esc(x.jmeno) + (x.org ? ' (IČO ' + esc(x.org.ico) + ')' : '') + '</option>').join('') +
+          '</select><button class="tlacitko hlavni male" data-a="presunout" style="margin:0">Přesunout</button></div></div>' : '') +
+        '<div style="margin-top:8px">' + (cile.length && !o.pocet ? '<b>b)</b> ' : '') + 'Udělat z něj organizaci: záznam dostane tento název, ' + esc(o.jmeno) + ' bude její odesílatel, odkaz i doklady zůstanou.' +
+        '<div style="display:flex;gap:8px;margin-top:6px"><input type="text" data-a="prevestNazev" placeholder="Název organizace (krátce)" value="' + esc(o.org ? kratkyNazev(o.org.nazev) : '') + '">' +
+        '<button class="tlacitko hlavni male" data-a="prevest" style="margin:0">Převést</button></div></div></div>' : '') +
       '<div style="margin:8px 0 4px"><b>Odesílatelé</b></div>' +
       (osoby.map((x, i) => '<div class="org-osoba"><span>👤 ' + esc(x.jmeno) +
         (x.email ? ' <small style="color:#666">· ' + esc(x.email) + '</small>' : '') + '</span>' +
@@ -252,7 +284,6 @@ function vykresli() {
       '<div data-vice hidden>' +
       '<label class="prepinac"><input type="checkbox" data-a="aktivni"' + (o.aktivni ? ' checked' : '') + '> Aktivní (smí posílat doklady)</label>' +
       '<button class="tlacitko vedlejsi male" data-a="novy">Nový odkaz (starý přestane fungovat)</button>' +
-      '<button class="tlacitko vedlejsi male" data-a="prejmenovat">Přejmenovat</button>' +
       (o.pocet ? '' : '<button class="tlacitko vedlejsi male" data-a="smazat">🗑 Smazat organizaci</button>') +
       '<h3 style="margin:14px 0 4px">IČO, název a sídlo (odběratel na dokladech)</h3>' +
       '<p class="rada" style="margin:0 0 6px">Na tuto organizaci musí být vystavené faktury a smlouvy. Stačí IČO a „Načíst z ARES“, název a sídlo se doplní samy.</p>' +
@@ -265,9 +296,11 @@ function vykresli() {
       '</div></div>';
     const q = a => r.querySelector('[data-a=' + a + ']');
     q('rozbalit').onclick = () => {
-      const d = r.querySelector('.org-detail'); d.hidden = !d.hidden;
-      r.classList.toggle('otevrena', !d.hidden);
-      if (d.hidden) otevreneOrg.delete(o.k); else otevreneOrg.add(o.k);
+      const otevrit = !otevreneOrg.has(o.k);
+      otevreneOrg.clear();
+      if (otevrit) otevreneOrg.add(o.k);
+      vykresli();
+      if (otevrit) setTimeout(() => s.querySelector('.org.otevrena')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
     };
     const pole = a => q(a).value.trim();
     q('sdilet').onclick = async () => {
@@ -296,6 +329,11 @@ function vykresli() {
       }
       volej('sprava_smazat', { k: o.k }, smaz).then(ok => ok && toast('Smazáno'));
     };
+    if (stary && q('presunout')) q('presunout').onclick = async ev => {
+      const cil = q('cil').value;
+      if (!(await volej('sprava_osoba_pridat', { k: cil, jmeno: o.jmeno, email: (o.email || '').split(/[\s,;]+/)[0] || '' }, ev.target))) return;
+      if (await volej('sprava_smazat', { k: o.k }, ev.target)) { otevreneOrg.clear(); otevreneOrg.add(cil); vykresli(); toast(o.jmeno + ' přesunut(a) do organizace'); }
+    };
     if (stary) q('prevest').onclick = ev => volej('sprava_prevest', { k: o.k, nazev: pole('prevestNazev') }, ev.target).then(ok => ok && toast('Převedeno'));
     q('osPridat').onclick = ev => {
       if (!emailyOk(pole('osEmail'))) { chyba('E-mail není celý (chybí @ a doména).'); return; }
@@ -307,16 +345,14 @@ function vykresli() {
       .then(ok => ok && toast(pole('ico') ? 'Načteno z ARES a uloženo' : 'IČO odebráno'));
     q('orgUlozit').onclick = ev => volej('sprava_organizace', { k: o.k, ico: pole('ico'), nazev: pole('orgNazev'), adresa: pole('orgAdresa') }, ev.target)
       .then(ok => ok && toast('Uloženo'));
-    q('prejmenovat').onclick = () => {
-      const v = r.querySelector('[data-vice]');
-      if (v.querySelector('[data-prejm]')) return;
-      const box = document.createElement('div'); box.dataset.prejm = '1'; box.style.cssText = 'display:flex;gap:8px;margin-top:6px';
-      box.innerHTML = '<input type="text" value="' + esc(o.jmeno) + '"><button class="tlacitko hlavni male" style="margin:0">Uložit</button>';
-      box.querySelector('button').onclick = e2 => volej('sprava_prejmenovat', { k: o.k, jmeno: box.querySelector('input').value }, e2.target);
-      q('prejmenovat').after(box);
-    };
+    if (q('zobrazitUlozit')) {
+      const ulozit = ev => { if (pole('zobrazit') && pole('zobrazit') !== o.jmeno) volej('sprava_prejmenovat', { k: o.k, jmeno: pole('zobrazit') }, ev.target).then(ok => ok && toast('Uloženo')); };
+      q('zobrazitUlozit').onclick = ulozit;
+      q('zobrazit').onkeydown = ev => { if (ev.key === 'Enter') ulozit(ev); };
+    }
     s.append(r);
   });
+  s.classList.toggle('zamereno', data.odesilatele.some(o => otevreneOrg.has(o.k)));
 
   $('slozkaOdkaz').innerHTML = data.slozka ? '📁 <a target="_blank" href="' + esc(data.slozka.url) + '">Otevřít složku „' + esc(data.slozka.nazev) + '“</a>' : '';
   $('slozkaTed').innerHTML = data.slozka ? 'Teď: <a target="_blank" href="' + esc(data.slozka.url) + '">' + esc(data.slozka.nazev) + '</a>' : '⚠️ Složka není dostupná, zvolte ji.';
