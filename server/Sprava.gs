@@ -20,9 +20,13 @@ const LIST_ODESILATELE = 'Odesílatelé';
 const LIST_PRIJEM = 'Příjem';
 
 // Sloupce listu Odesílatelé
-const OD = { JMENO: 1, AKTIVNI: 2, ODKAZ: 3, SLOZKA: 4, POSLEDNI: 5, POCET: 6, POZNAMKA: 7, KOD: 8, EMAIL: 9 };
+// Odesílatel = firma/organizace s vlastním odkazem. Pozná se jen podle odkazu (ne podle e-mailu).
+// ORG_* = organizace (škola), na kterou musí být doklady vystavené – kontrola odběratele na dokladech.
+const OD = { JMENO: 1, AKTIVNI: 2, ODKAZ: 3, SLOZKA: 4, POSLEDNI: 5, POCET: 6, POZNAMKA: 7, KOD: 8, EMAIL: 9,
+  ORG_ICO: 10, ORG_NAZEV: 11, ORG_ADRESA: 12, ORG_DIC: 13 };
 const OD_HLAVICKA = ['Jméno odesílatele', 'Aktivní', 'Osobní odkaz', 'Složka na Disku',
-  'Naposledy odesláno', 'Počet dokladů', 'Poznámka', 'Kód', 'E-mail'];
+  'Naposledy odesláno', 'Počet dokladů', 'Poznámka', 'Kód', 'E-mail(y)',
+  'IČO organizace', 'Název organizace', 'Sídlo organizace', 'DIČ organizace'];
 // Sloupce listu Příjem
 const PR = { CAS: 1, KDO: 2, DOKLAD: 3, STRAN: 4, NAZEV: 5, KB: 6, POZN: 7, SOUBOR: 8, UID: 9, STAV: 10, STRANKY: 11 };
 const PR_HLAVICKA = ['Přijato', 'Odesílatel', 'Doklad', 'Stran', 'Název souboru', 'Velikost (kB)',
@@ -149,8 +153,8 @@ function apiSprava_(p) {
       sh.getRange(radek, OD.JMENO).setValue(jmeno);
       sh.getRange(radek, OD.AKTIVNI).insertCheckboxes().check();
       sh.getRange(radek, OD.KOD).setValue(novyKod_());
-      const email = String(p.email || '').trim().slice(0, 120);
-      if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) sh.getRange(radek, OD.EMAIL).setValue(email);
+      const email = emaily_(p.email);
+      if (email) { hlavickaOdesilatelu_(sh); sh.getRange(radek, OD.EMAIL).setValue(email); }
       doplnRadek_(sh, radek);
       return prehled_(sh);
     }
@@ -191,11 +195,27 @@ function apiSprava_(p) {
     }
     case 'sprava_email': {
       const r = radekPodleKodu_(sh, p.k);
-      const email = String(p.email || '').trim().slice(0, 120);
-      if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Neplatný e-mail.');
-      if (sh.getRange(1, OD.EMAIL).getValue() !== 'E-mail') sh.getRange(1, OD.EMAIL).setValue('E-mail')
-        .setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff');
+      const email = emaily_(p.email);
+      hlavickaOdesilatelu_(sh);
       sh.getRange(r, OD.EMAIL).setValue(email);
+      return prehled_(sh);
+    }
+    case 'sprava_organizace': {
+      // Organizace (škola), na kterou mají být doklady odesílatele vystavené.
+      // ares = true: název a sídlo se načtou z registru ARES; jinak se uloží, jak je zadáno ručně.
+      const r = radekPodleKodu_(sh, p.k);
+      hlavickaOdesilatelu_(sh);
+      const cislice = String(p.ico || '').replace(/\D/g, '');
+      if (!cislice) { sh.getRange(r, OD.ORG_ICO, 1, 4).clearContent(); return prehled_(sh); }
+      const ico = cislice.length < 8 ? ('00000000' + cislice).slice(-8) : cislice;
+      if (!icoPlatne_(ico)) throw new Error('IČO ' + cislice + ' není platné (musí mít 8 číslic a sedět kontrolní číslice). Zkontrolujte ho.');
+      let org;
+      if (p.ares) org = aresSubjekt_(ico);
+      else {
+        org = { nazev: String(p.nazev || '').trim().slice(0, 150), adresa: String(p.adresa || '').trim().slice(0, 200), dic: String(p.dic || '').trim().slice(0, 14) };
+        if (!org.nazev || !org.adresa) throw new Error('Vyplňte název i sídlo organizace (nebo použijte „Načíst z ARES“).');
+      }
+      sh.getRange(r, OD.ORG_ICO, 1, 4).setNumberFormat('@').setValues([[ico, org.nazev, org.adresa, org.dic || '']]);
       return prehled_(sh);
     }
     case 'sprava_ai_klic': ulozKlicAi_(p.klic); return prehled_(sh);
@@ -226,6 +246,8 @@ function prehled_(sh) {
         odkaz: odkazOdesilatele_(r[OD.KOD - 1]), slozka: r[OD.SLOZKA - 1],
         posledni: r[OD.POSLEDNI - 1] ? Utilities.formatDate(new Date(r[OD.POSLEDNI - 1]), tz, 'd.M.yyyy H:mm') : '',
         pocet: Number(r[OD.POCET - 1]) || 0, email: String(r[OD.EMAIL - 1] || ''),
+        org: r[OD.ORG_ICO - 1] ? { ico: String(r[OD.ORG_ICO - 1]), nazev: String(r[OD.ORG_NAZEV - 1]),
+          adresa: String(r[OD.ORG_ADRESA - 1]), dic: String(r[OD.ORG_DIC - 1]) } : null,
       });
     });
   }
@@ -445,6 +467,50 @@ function prop_(klic, volitelne) {
   if (!v && volitelne) return '';
   if (!v) throw new Error('Chybí ' + klic + ' – v Apps Script spusťte funkci „nastavit“.');
   return v;
+}
+
+/** Hlavička listu Odesílatelé včetně novějších sloupců (E-mail, organizace). */
+function hlavickaOdesilatelu_(sh) {
+  if (sh.getRange(1, OD_HLAVICKA.length).getValue() === OD_HLAVICKA[OD_HLAVICKA.length - 1]) return;
+  sh.getRange(1, 1, 1, OD_HLAVICKA.length).setValues([OD_HLAVICKA])
+    .setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff');
+}
+
+/** Jeden nebo víc e-mailů (oddělené čárkou, středníkem nebo mezerou) → „a@b.cz, c@d.cz“. */
+function emaily_(text) {
+  const casti = String(text || '').split(/[\s,;]+/).map(e => e.trim()).filter(Boolean);
+  casti.forEach(e => { if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('E-mail „' + e + '“ není celý (chybí @ a doména, např. jan@seznam.cz).'); });
+  return casti.slice(0, 5).join(', ');
+}
+
+/** České IČO: 8 číslic, poslední je kontrolní (modulo 11). */
+function icoPlatne_(ico) {
+  if (!/^\d{8}$/.test(ico)) return false;
+  let soucet = 0;
+  for (let i = 0; i < 7; i++) soucet += Number(ico[i]) * (8 - i);
+  return (11 - soucet % 11) % 10 === Number(ico[7]);
+}
+
+/** Název, sídlo a DIČ subjektu z registru ARES (Ministerstvo financí, veřejné REST API). */
+function aresSubjekt_(ico) {
+  let r;
+  try {
+    r = UrlFetchApp.fetch('https://ares.gov.cz/ekonomicke-subjekty-v-be/rest/ekonomicke-subjekty/' + ico,
+      { muteHttpExceptions: true, headers: { Accept: 'application/json' } });
+  } catch (e) {
+    throw new Error('Registr ARES teď nejde kontaktovat. Vyplňte název a sídlo ručně a dejte „Uložit ručně“.');
+  }
+  const kod = r.getResponseCode();
+  if (kod === 404) throw new Error('IČO ' + ico + ' v registru ARES není. Zkontrolujte ho.');
+  if (kod !== 200) throw new Error('Registr ARES odpověděl chybou ' + kod + '. Vyplňte název a sídlo ručně a dejte „Uložit ručně“.');
+  const j = JSON.parse(r.getContentText());
+  const s = j.sidlo || {};
+  const cislo = [s.cisloDomovni, s.cisloOrientacni ? s.cisloOrientacni + (s.cisloOrientacniPismeno || '') : ''].filter(Boolean).join('/');
+  const adresa = s.textovaAdresa ||
+    [[s.nazevUlice || s.nazevCastiObce || s.nazevObce, cislo].filter(Boolean).join(' '), [s.psc, s.nazevObce].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const nazev = String(j.obchodniJmeno || '').trim();
+  if (!nazev) throw new Error('ARES nevrátil název pro IČO ' + ico + '. Vyplňte název a sídlo ručně.');
+  return { nazev, adresa: String(adresa || '').trim(), dic: String(j.dic || '').trim() };
 }
 
 function tokenZOdkazu_(odkaz) {
