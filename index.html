@@ -32,6 +32,7 @@
       <div id="kdoNovyBox">
         <label for="kdoJmeno">Napište své jméno a příjmení:</label>
         <input type="text" id="kdoJmeno" autocomplete="name" autocapitalize="words" placeholder="Jméno Příjmení" style="margin-top:6px">
+        <input type="text" id="kdoEmail" inputmode="email" autocomplete="email" placeholder="E-mail pro oznámení od účetní (nepovinné)" style="margin-top:6px">
         <button class="tlacitko hlavni" id="kdoUlozit">Pokračovat</button>
       </div>
     </div>
@@ -166,10 +167,12 @@ function platneJmeno(t) { return /^[\p{L}][\p{L}'’.-]+(?: +[\p{L}][\p{L}'’.-
 function ulozKdo() {
   const t = document.getElementById('kdoJmeno').value.replace(/\s+/g, ' ').trim();
   if (!platneJmeno(t)) { zprava('chyba', 'Napište jméno i příjmení, např. Jana Nováková.'); return; }
+  const email = document.getElementById('kdoEmail').value.trim();
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { zprava('chyba', 'E-mail není celý (chybí @ a doména), nebo ho nechte prázdný.'); return; }
   // Napárovat ke škole (bez signálu se přidá s prvním dokladem)
   if (!osoby.some(x => x.toLowerCase() === t.toLowerCase())) osoby.push(t);
-  api(p, { akce: 'pridat_osobu', k: p.k, jmeno: t }).then(d => { if (d && d.osoby) osoby = d.osoby; }).catch(() => {});
-  document.getElementById('kdoJmeno').value = '';
+  api(p, { akce: 'pridat_osobu', k: p.k, jmeno: t, email }).then(d => { if (d && d.osoby) osoby = d.osoby; }).catch(() => {});
+  document.getElementById('kdoJmeno').value = ''; document.getElementById('kdoEmail').value = '';
   vyberKdo(t);
 }
 function vyberKdo(t) {

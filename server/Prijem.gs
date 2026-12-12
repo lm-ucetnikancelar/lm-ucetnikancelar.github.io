@@ -56,7 +56,7 @@ function apiOdesilatel_(p) {
       const jmeno = String(p.jmeno || '').replace(/\s+/g, ' ').trim();
       if (!platneJmenoOsoby_(jmeno)) throw new Error('Zadejte jméno i příjmení, např. Jana Nováková.');
       const sh = SpreadsheetApp.openById(prop_('SPREADSHEET_ID')).getSheetByName(LIST_ODESILATELE);
-      return { osoby: pridejOsobu_(sh, od.radek, jmeno) };
+      return { osoby: pridejOsobu_(sh, od.radek, jmeno, emaily_(p.email).split(', ')[0] || '') };
     }
 
     case 'zacni': {

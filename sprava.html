@@ -31,17 +31,17 @@
   <div id="sprava" hidden>
     <h1>Správa dokladů</h1>
     <div class="zalozky">
-      <button data-zalozka="odesilatele" class="aktivni">Školy a firmy</button>
+      <button data-zalozka="odesilatele" class="aktivni">Organizace</button>
       <button data-zalozka="doklady">Doklady</button>
       <button data-zalozka="nastaveni">Nastavení</button>
     </div>
 
     <div id="z-odesilatele">
+      <p class="rada" style="margin:0 0 6px">Každá organizace (škola, firma) má vlastní odkaz a složku na Disku. Uvnitř jsou její odesílatelé.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <input type="text" id="noveJmeno" placeholder="Škola / firma (krátce, např. ZŠ Husova)" style="flex:2;min-width:180px">
+        <input type="text" id="noveJmeno" placeholder="Nová organizace (krátce, např. ZŠ Husova)" style="flex:2;min-width:180px">
         <input type="text" id="noveIco" inputmode="numeric" placeholder="IČO" style="flex:1;min-width:100px">
-        <input type="text" id="novyEmail" inputmode="email" placeholder="E-mail(y) pro oznámení, oddělit čárkou" style="flex:2;min-width:180px">
-        <button class="tlacitko hlavni male" id="pridat" style="margin:0">Přidat</button>
+        <button class="tlacitko hlavni male" id="pridat" style="margin:0">Přidat organizaci</button>
       </div>
       <div id="seznam"></div>
     </div>
@@ -139,16 +139,14 @@ if (!p.s || !p.a) {
   });
   $('pridat').onclick = async ev => {
     const jmeno = $('noveJmeno').value.trim();
-    if (!jmeno) { zprava('chyba', 'Napište jméno.'); return; }
-    const em = $('novyEmail').value.trim();
-    if (!emailyOk(em)) { zprava('chyba', 'E-mail není celý (chybí @ a doména, např. jan@seznam.cz). Víc e-mailů oddělte čárkou.'); return; }
+    if (!jmeno) { zprava('chyba', 'Napište název organizace.'); return; }
     const ico = $('noveIco').value.replace(/\D/g, '');
-    if (!(await volej('sprava_pridat', { jmeno, email: $('novyEmail').value.trim() }, ev.target))) return;
-    $('noveJmeno').value = ''; $('novyEmail').value = ''; $('noveIco').value = '';
-    // IČO → název a sídlo z ARES (organizace, na kterou musí být doklady vystavené)
+    if (!(await volej('sprava_pridat', { jmeno }, ev.target))) return;
+    $('noveJmeno').value = ''; $('noveIco').value = '';
+    // IČO → celý název a sídlo z ARES (na tuto organizaci musí být doklady vystavené)
     const nova = ico && data.odesilatele.filter(o => o.jmeno === jmeno && !o.org).pop();
     if (nova && !(await volej('sprava_organizace', { k: nova.k, ico, ares: true }, ev.target))) return;
-    toast('Přidáno. Teď škole pošlete odkaz.');
+    toast('Organizace přidána. Přidejte odesílatele nebo jim pošlete odkaz.');
   };
   $('zmenitSlozku').onclick = async ev => {
     if (await volej('sprava_slozka', { odkaz: $('novaSlozka').value }, ev.target)) { $('novaSlozka').value = ''; toast('Složka změněna'); }
@@ -195,11 +193,23 @@ function vykresli() {
   s.innerHTML = data.odesilatele.length ? '' : '<p class="rada">Zatím žádná škola ani firma. Přidejte první nahoře.</p>';
   data.odesilatele.forEach(o => {
     const r = document.createElement('div'); r.className = 'radek' + (o.aktivni ? '' : ' vypnuty');
-    r.innerHTML = '<div class="jmeno">' + esc(o.jmeno) + '</div>' +
-      '<div class="info">Dokladů: ' + o.pocet + (o.posledni ? ' · naposledy ' + esc(o.posledni) : '') + (o.aktivni ? '' : ' · ZABLOKOVÁN') +
-        (o.email ? ' · ✉️ ' + esc(o.email) : ' · ⚠️ bez e-mailu') +
-        (o.org ? '<br>🏫 ' + esc(o.org.nazev) + ', IČO ' + esc(o.org.ico) : '<br>⚠️ Chybí IČO – na dokladech se nekontroluje odběratel (Více…)') +
-        '<br>👤 Lidé: ' + ((o.osoby || []).length ? esc(o.osoby.join(', ')) : 'zatím nikdo (přidají se sami na odkazu školy)') + '</div>' +
+    const osoby = (o.osoby || []).map(x => typeof x === 'string' ? { jmeno: x, email: '' } : x);
+    const stary = !osoby.length && /^\S+ \S+$/.test(o.jmeno) && !/škol|firma|s\.r\.o|a\.s\.|obec|město|spol/i.test(o.jmeno);
+    r.innerHTML = '<div class="jmeno">🏫 ' + esc(o.jmeno) + '</div>' +
+      '<div class="info">' + (o.org ? esc(o.org.nazev) + ', IČO ' + esc(o.org.ico) : '⚠️ Chybí IČO – na dokladech se nekontroluje odběratel (Více…)') +
+        '<br>Dokladů: ' + o.pocet + (o.posledni ? ' · naposledy ' + esc(o.posledni) : '') + (o.aktivni ? '' : ' · ZABLOKOVÁNA') + '</div>' +
+      (stary ? '<div class="zprava" style="display:block;background:#fdf3dc;margin:8px 0;padding:10px;border-radius:8px">Záznam ze starší verze: <b>' + esc(o.jmeno) + '</b> je člověk, ne organizace. ' +
+        'Napište, pod jakou organizaci patří, a klepněte na Převést. Organizace dostane tento název, ' + esc(o.jmeno) + ' bude její odesílatel a odkaz i doklady zůstanou.' +
+        '<div style="display:flex;gap:8px;margin-top:6px"><input type="text" data-a="prevestNazev" placeholder="Název organizace (krátce)" value="' + esc(o.org ? o.org.nazev : '') + '">' +
+        '<button class="tlacitko hlavni male" data-a="prevest" style="margin:0">Převést</button></div></div>' : '') +
+      '<div style="margin:8px 0 4px"><b>Odesílatelé</b></div>' +
+      (osoby.map((x, i) => '<div style="display:flex;gap:8px;align-items:center;margin:3px 0"><span style="flex:1">👤 ' + esc(x.jmeno) +
+        (x.email ? ' <small style="color:#666">· ' + esc(x.email) + '</small>' : '') + '</span>' +
+        '<button class="tlacitko vedlejsi male" data-osoba="' + i + '" style="margin:0">Odebrat</button></div>').join('') ||
+        '<p class="rada" style="margin:2px 0">Zatím nikdo. Přidejte je tady, nebo se přidají sami na odkazu organizace.</p>') +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px"><input type="text" data-a="osJmeno" placeholder="Jméno Příjmení" style="flex:2;min-width:140px">' +
+      '<input type="text" inputmode="email" data-a="osEmail" placeholder="E-mail (oznámení)" style="flex:2;min-width:140px">' +
+      '<button class="tlacitko vedlejsi male" data-a="osPridat" style="margin:0">+ Přidat odesílatele</button></div>' +
       '<button class="tlacitko zlate male" data-a="sdilet">📤 Poslat odkaz</button>' +
       '<button class="tlacitko vedlejsi male" data-a="kopirovat">Kopírovat odkaz</button>' +
       '<button class="tlacitko vedlejsi male" data-a="vice">Více…</button>' +
@@ -207,12 +217,7 @@ function vykresli() {
       '<label class="prepinac"><input type="checkbox" data-a="aktivni"' + (o.aktivni ? ' checked' : '') + '> Aktivní (smí posílat doklady)</label>' +
       '<button class="tlacitko vedlejsi male" data-a="novy">Nový odkaz (starý přestane fungovat)</button>' +
       '<button class="tlacitko vedlejsi male" data-a="prejmenovat">Přejmenovat</button>' +
-      '<div style="display:flex;gap:8px;margin-top:6px"><input type="text" inputmode="email" data-a="email" placeholder="E-mail(y) pro oznámení, víc oddělit čárkou" value="' + esc(o.email || '') + '">' +
-      '<button class="tlacitko hlavni male" data-a="ulozitEmail" style="margin:0">Uložit</button></div>' +
-      '<h3 style="margin:14px 0 4px">Lidé, kteří posílají za ' + esc(o.jmeno) + '</h3>' +
-      '<p class="rada" style="margin:0 0 6px">Lidé se přidávají sami na odkazu („Jsem nový odesílatel“). Tady je můžete odebrat.</p>' +
-      ((o.osoby || []).map((x, i) => '<div style="display:flex;gap:8px;align-items:center;margin:4px 0"><span style="flex:1">👤 ' + esc(x) + '</span>' +
-        '<button class="tlacitko vedlejsi male" data-osoba="' + i + '" style="margin:0">Odebrat</button></div>').join('') || '<p class="rada">Zatím nikdo.</p>') +
+      (o.pocet ? '' : '<button class="tlacitko vedlejsi male" data-a="smazat">🗑 Smazat organizaci</button>') +
       '<h3 style="margin:14px 0 4px">IČO, název a sídlo (odběratel na dokladech)</h3>' +
       '<p class="rada" style="margin:0 0 6px">Na tuto organizaci musí být vystavené faktury a smlouvy. Stačí IČO a „Načíst z ARES“, název a sídlo se doplní samy.</p>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><input type="text" inputmode="numeric" data-a="ico" placeholder="IČO" value="' + esc(o.org ? o.org.ico : '') + '" style="flex:1;min-width:110px">' +
@@ -222,40 +227,52 @@ function vykresli() {
       '<button class="tlacitko vedlejsi male" data-a="orgUlozit">Uložit ručně</button>' +
       (o.slozka ? '<a class="tlacitko odkaz male" target="_blank" href="' + esc(o.slozka) + '">Složka na Disku</a>' : '') +
       '</div>';
-    r.querySelector('[data-a=sdilet]').onclick = async () => {
+    const q = a => r.querySelector('[data-a=' + a + ']');
+    const pole = a => q(a).value.trim();
+    q('sdilet').onclick = async () => {
       if (!o.odkaz) { zprava('chyba', 'Odkaz zatím není k dispozici.'); return; }
-      const text = 'Dobrý den, zde je váš odkaz pro posílání dokladů účetní. Otevřete ho v telefonu a přidejte si ho na plochu: ' + o.odkaz;
-      await posli(text, 'Odesílání dokladů', o.email || '');
+      const text = 'Dobrý den, zde je odkaz pro posílání dokladů za ' + o.jmeno + ' účetní. Otevřete ho v telefonu a přidejte si ho na plochu: ' + o.odkaz;
+      await posli(text, 'Odesílání dokladů – ' + o.jmeno, osoby.map(x => x.email).filter(Boolean).join(','));
     };
-    r.querySelector('[data-a=kopirovat]').onclick = ev => kopiruj(o.odkaz, ev.target);
-    r.querySelector('[data-a=vice]').onclick = () => { const v = r.querySelector('[data-vice]'); v.hidden = !v.hidden; };
-    r.querySelector('[data-a=aktivni]').onchange = ev => volej('sprava_aktivni', { k: o.k, aktivni: ev.target.checked });
-    const novy = r.querySelector('[data-a=novy]');
+    q('kopirovat').onclick = ev => kopiruj(o.odkaz, ev.target);
+    q('vice').onclick = () => { const v = r.querySelector('[data-vice]'); v.hidden = !v.hidden; };
+    q('aktivni').onchange = ev => volej('sprava_aktivni', { k: o.k, aktivni: ev.target.checked });
+    const novy = q('novy');
     novy.onclick = () => {
       if (!novy.dataset.potvrdit) {
         novy.dataset.potvrdit = '1'; novy.textContent = 'Opravdu? Klepněte znovu.';
         setTimeout(() => { delete novy.dataset.potvrdit; novy.textContent = 'Nový odkaz (starý přestane fungovat)'; }, 4000);
         return;
       }
-      volej('sprava_novy_odkaz', { k: o.k }, novy).then(ok => ok && toast('Nový odkaz připraven – pošlete ho škole'));
+      volej('sprava_novy_odkaz', { k: o.k }, novy).then(ok => ok && toast('Nový odkaz připraven – pošlete ho odesílatelům'));
     };
-    r.querySelector('[data-a=ulozitEmail]').onclick = ev => !emailyOk(r.querySelector('[data-a=email]').value)
-      ? zprava('chyba', 'E-mail není celý (chybí @ a doména, např. jan@seznam.cz). Víc e-mailů oddělte čárkou.') : volej('sprava_email', { k: o.k, email: r.querySelector('[data-a=email]').value }, ev.target)
-      .then(ok => ok && toast('E-mail uložen'));
+    const smaz = q('smazat');
+    if (smaz) smaz.onclick = () => {
+      if (!smaz.dataset.potvrdit) {
+        smaz.dataset.potvrdit = '1'; smaz.textContent = 'Opravdu smazat? Klepněte znovu.';
+        setTimeout(() => { delete smaz.dataset.potvrdit; smaz.textContent = '🗑 Smazat organizaci'; }, 4000);
+        return;
+      }
+      volej('sprava_smazat', { k: o.k }, smaz).then(ok => ok && toast('Smazáno'));
+    };
+    if (stary) q('prevest').onclick = ev => volej('sprava_prevest', { k: o.k, nazev: pole('prevestNazev') }, ev.target).then(ok => ok && toast('Převedeno'));
+    q('osPridat').onclick = ev => {
+      if (!emailyOk(pole('osEmail'))) { zprava('chyba', 'E-mail není celý (chybí @ a doména).'); return; }
+      volej('sprava_osoba_pridat', { k: o.k, jmeno: pole('osJmeno'), email: pole('osEmail') }, ev.target).then(ok => ok && toast('Odesílatel přidán'));
+    };
     r.querySelectorAll('[data-osoba]').forEach(b => b.onclick = ev =>
-      volej('sprava_osoba_odebrat', { k: o.k, jmeno: o.osoby[b.dataset.osoba] }, ev.target).then(ok => ok && toast('Odebráno')));
-    const pole = a => r.querySelector('[data-a=' + a + ']').value.trim();
-    r.querySelector('[data-a=ares]').onclick = ev => volej('sprava_organizace', { k: o.k, ico: pole('ico'), ares: true }, ev.target)
-      .then(ok => ok && toast(pole('ico') ? 'Organizace načtena z ARES a uložena' : 'Organizace odebrána'));
-    r.querySelector('[data-a=orgUlozit]').onclick = ev => volej('sprava_organizace', { k: o.k, ico: pole('ico'), nazev: pole('orgNazev'), adresa: pole('orgAdresa') }, ev.target)
-      .then(ok => ok && toast('Organizace uložena'));
-    r.querySelector('[data-a=prejmenovat]').onclick = ev => {
+      volej('sprava_osoba_odebrat', { k: o.k, jmeno: osoby[b.dataset.osoba].jmeno }, ev.target).then(ok => ok && toast('Odebráno')));
+    q('ares').onclick = ev => volej('sprava_organizace', { k: o.k, ico: pole('ico'), ares: true }, ev.target)
+      .then(ok => ok && toast(pole('ico') ? 'Načteno z ARES a uloženo' : 'IČO odebráno'));
+    q('orgUlozit').onclick = ev => volej('sprava_organizace', { k: o.k, ico: pole('ico'), nazev: pole('orgNazev'), adresa: pole('orgAdresa') }, ev.target)
+      .then(ok => ok && toast('Uloženo'));
+    q('prejmenovat').onclick = () => {
       const v = r.querySelector('[data-vice]');
-      if (v.querySelector('input[type=text]')) return;
-      const box = document.createElement('div'); box.style.cssText = 'display:flex;gap:8px;margin-top:6px';
+      if (v.querySelector('[data-prejm]')) return;
+      const box = document.createElement('div'); box.dataset.prejm = '1'; box.style.cssText = 'display:flex;gap:8px;margin-top:6px';
       box.innerHTML = '<input type="text" value="' + esc(o.jmeno) + '"><button class="tlacitko hlavni male" style="margin:0">Uložit</button>';
       box.querySelector('button').onclick = e2 => volej('sprava_prejmenovat', { k: o.k, jmeno: box.querySelector('input').value }, e2.target);
-      v.append(box);
+      q('prejmenovat').after(box);
     };
     s.append(r);
   });

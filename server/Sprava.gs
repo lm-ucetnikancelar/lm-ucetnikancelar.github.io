@@ -172,8 +172,37 @@ function apiSprava_(p) {
     case 'sprava_prejmenovat': {
       const r = radekPodleKodu_(sh, p.k);
       const jmeno = String(p.jmeno || '').trim().slice(0, 80);
-      if (!jmeno) throw new Error('Zadejte jméno.');
-      sh.getRange(r, OD.JMENO).setValue(jmeno);
+      if (!jmeno) throw new Error('Zadejte název.');
+      prejmenujOrganizaci_(sh, r, jmeno);
+      return prehled_(sh);
+    }
+    case 'sprava_prevest': {
+      // Záznam ze staré verze byl člověk: stane se z něj organizace a on jejím odesílatelem
+      const r = radekPodleKodu_(sh, p.k);
+      const nazev = String(p.nazev || '').trim().slice(0, 80);
+      if (!nazev) throw new Error('Zadejte název organizace.');
+      const clovek = String(sh.getRange(r, OD.JMENO).getValue()).trim();
+      const email = String(sh.getRange(r, OD.EMAIL).getValue()).split(/[\s,;]+/).filter(Boolean)[0] || '';
+      prejmenujOrganizaci_(sh, r, nazev);
+      if (platneJmenoOsoby_(clovek)) pridejOsobu_(sh, r, clovek, email);
+      return prehled_(sh);
+    }
+    case 'sprava_osoba_pridat': {
+      const r = radekPodleKodu_(sh, p.k);
+      const jmeno = String(p.jmeno || '').replace(/\s+/g, ' ').trim();
+      if (!platneJmenoOsoby_(jmeno)) throw new Error('Zadejte jméno i příjmení, např. Jana Nováková.');
+      pridejOsobu_(sh, r, jmeno, emaily_(p.email).split(', ')[0] || '');
+      return prehled_(sh);
+    }
+    case 'sprava_smazat': {
+      // Jen organizace bez dokladů (např. omylem založená). Prázdná složka jde do koše.
+      const r = radekPodleKodu_(sh, p.k);
+      if (Number(sh.getRange(r, OD.POCET).getValue()) > 0) throw new Error('Organizace už má doklady, nejde smazat. Můžete ji vypnout (Aktivní).');
+      try {
+        const id = (/folders\/([A-Za-z0-9_-]+)/.exec(sh.getRange(r, OD.SLOZKA).getValue()) || [])[1];
+        if (id) { const f = DriveApp.getFolderById(id); if (!f.getFiles().hasNext() && !f.getFolders().hasNext()) f.setTrashed(true); }
+      } catch (e) { /* složka zůstane */ }
+      sh.deleteRow(r);
       return prehled_(sh);
     }
     case 'sprava_slozka': {
@@ -221,7 +250,7 @@ function apiSprava_(p) {
     case 'sprava_osoba_odebrat': {
       const r = radekPodleKodu_(sh, p.k);
       const jmeno = String(p.jmeno || '').trim();
-      ulozOsoby_(sh, r, nactiOsoby_(sh, r).filter(x => x !== jmeno));
+      ulozOsoby_(sh, r, nactiOsoby_(sh, r).filter(x => x.jmeno !== jmeno));
       return prehled_(sh);
     }
     case 'sprava_ai_klic': ulozKlicAi_(p.klic); return prehled_(sh);
@@ -254,7 +283,7 @@ function prehled_(sh) {
         pocet: Number(r[OD.POCET - 1]) || 0, email: String(r[OD.EMAIL - 1] || ''),
         org: r[OD.ORG_ICO - 1] ? { ico: String(r[OD.ORG_ICO - 1]), nazev: String(r[OD.ORG_NAZEV - 1]),
           adresa: String(r[OD.ORG_ADRESA - 1]), dic: String(r[OD.ORG_DIC - 1]) } : null,
-        osoby: rozdelOsoby_(r[OD.OSOBY - 1]),
+        osoby: nactiOsobyZTextu_(r[OD.OSOBY - 1]),
       });
     });
   }
@@ -483,19 +512,48 @@ function hlavickaOdesilatelu_(sh) {
     .setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff');
 }
 
-// Osoby, které posílají za odesílatele (školu): přidávají se samy na odkazu školy, ve Správě jdou odebrat
-function rozdelOsoby_(t) { return String(t || '').split(';').map(x => x.trim()).filter(Boolean); }
-function nactiOsoby_(sh, radek) { return rozdelOsoby_(sh.getRange(radek, OD.OSOBY).getValue()); }
+// Odesílatelé (lidé) uvnitř organizace: sloupec Osoby = „Jméno Příjmení <e-mail>; …“.
+// Přidávají se sami na odkazu organizace nebo ve Správě. Sloupec E-mail(y) = jejich e-maily (pro oznámení).
+function nactiOsobyZTextu_(t) {
+  return String(t || '').split(';').map(x => x.trim()).filter(Boolean).map(x => {
+    const m = /^(.*?)\s*<([^>]*)>$/.exec(x);
+    return m ? { jmeno: m[1].trim(), email: m[2].trim() } : { jmeno: x, email: '' };
+  }).filter(o => o.jmeno);
+}
+/** Jen jména (pro odkaz organizace – e-maily se ven neposílají). */
+function rozdelOsoby_(t) { return nactiOsobyZTextu_(t).map(o => o.jmeno); }
+function nactiOsoby_(sh, radek) { return nactiOsobyZTextu_(sh.getRange(radek, OD.OSOBY).getValue()); }
 function ulozOsoby_(sh, radek, osoby) {
   hlavickaOdesilatelu_(sh);
-  sh.getRange(radek, OD.OSOBY).setValue(osoby.slice(0, 50).join('; '));
+  const seznam = osoby.slice(0, 50);
+  sh.getRange(radek, OD.OSOBY).setValue(seznam.map(o => o.jmeno + (o.email ? ' <' + o.email + '>' : '')).join('; '));
+  const emaily = [...new Set(seznam.map(o => o.email).filter(Boolean))];
+  sh.getRange(radek, OD.EMAIL).setValue(emaily.join(', '));
 }
 function platneJmenoOsoby_(t) { return /^[\p{L}][\p{L}'’.-]+(?: +[\p{L}][\p{L}'’.-]+)+$/u.test(t) && t.length <= 80; }
-/** Přidá osobu k odesílateli, pokud tam ještě není (bez ohledu na velikost písmen). Vrací seznam. */
-function pridejOsobu_(sh, radek, jmeno) {
+/** Přidá odesílatele do organizace (nebo doplní e-mail, je-li už v ní). Vrací jména. */
+function pridejOsobu_(sh, radek, jmeno, email) {
   const osoby = nactiOsoby_(sh, radek);
-  if (!osoby.some(x => x.toLowerCase() === jmeno.toLowerCase())) { osoby.push(jmeno); ulozOsoby_(sh, radek, osoby); }
-  return osoby;
+  const o = osoby.find(x => x.jmeno.toLowerCase() === jmeno.toLowerCase());
+  if (!o) { osoby.push({ jmeno, email: email || '' }); ulozOsoby_(sh, radek, osoby); }
+  else if (email && o.email !== email) { o.email = email; ulozOsoby_(sh, radek, osoby); }
+  return osoby.map(x => x.jmeno);
+}
+/** Přejmenuje organizaci: řádek, složku na Disku a jméno u dosavadních dokladů. */
+function prejmenujOrganizaci_(sh, r, nove) {
+  const stare = String(sh.getRange(r, OD.JMENO).getValue()).trim();
+  if (sh.getLastRow() > 1 && sh.getRange(2, OD.JMENO, sh.getLastRow() - 1, 1).getValues()
+    .some((x, i) => i + 2 !== r && String(x[0]).trim().toLowerCase() === nove.toLowerCase())) {
+    throw new Error('Organizace „' + nove + '“ už existuje.');
+  }
+  sh.getRange(r, OD.JMENO).setValue(nove);
+  if (!stare || stare === nove) return;
+  try { const id = (/folders\/([A-Za-z0-9_-]+)/.exec(sh.getRange(r, OD.SLOZKA).getValue()) || [])[1]; if (id) DriveApp.getFolderById(id).setName(nove.replace(/[\/\\]/g, '-')); } catch (e) { /* složka zůstane */ }
+  const ss = sh.getParent();
+  [[LIST_PRIJEM, PR.KDO], ['Doklady', 3], ['Položky', 2], ['Oznámení', 2]].forEach(([nazev, sl]) => {
+    const l = ss.getSheetByName(nazev);
+    if (l && l.getLastRow() > 1) l.getRange(2, sl, l.getLastRow() - 1, 1).createTextFinder(stare).matchEntireCell(true).replaceAllWith(nove);
+  });
 }
 
 /** Jeden nebo víc e-mailů (oddělené čárkou, středníkem nebo mezerou) → „a@b.cz, c@d.cz“. */
