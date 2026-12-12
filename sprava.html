@@ -180,8 +180,7 @@ if (!p.s || !p.a) {
       if (!(await volej('sprava_organizace', { k: nova.k, ico, ares: true }, ev.target))) return;
       const o = data.odesilatele.find(x => x.k === nova.k);
       if (docasny && o && o.org && o.org.nazev) {
-        const kratky = o.org.nazev.replace(/,?\s*(příspěvková organizace|p\.\s*o\.)\s*$/i, '').trim().slice(0, 80);
-        await volej('sprava_prejmenovat', { k: nova.k, jmeno: kratky }, ev.target);
+        await volej('sprava_prejmenovat', { k: nova.k, jmeno: kratkyNazev(o.org.nazev) }, ev.target);
       }
     }
     toast('Organizace přidána. Přidejte odesílatele nebo jim pošlete odkaz.');
@@ -227,10 +226,15 @@ function jeStary(o) {
   return !(o.osoby || []).length && /^\S+ \S+$/.test(o.jmeno) && !/^IČO /.test(o.jmeno) && !/škol|firma|s\.r\.o|a\.s\.|obec|město|spol/i.test(o.jmeno);
 }
 /** Organizace založená jen s IČO, které se nepovedlo přejmenovat podle ARES → přejmenovat. */
+/** Návrh krátkého názvu z ARES: „Základní škola a Mateřská škola Libotenice, příspěvková organizace“ → „ZŠ a MŠ Libotenice“. */
+function kratkyNazev(n) {
+  return String(n).replace(/,?\s*(příspěvková organizace|p\.\s*o\.)\s*$/i, '')
+    .replace(/Základní škola/gi, 'ZŠ').replace(/Mateřská škola/gi, 'MŠ').replace(/Střední škola/gi, 'SŠ')
+    .replace(/Základní umělecká škola/gi, 'ZUŠ').replace(/Školní jídelna/gi, 'ŠJ').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
 function dopojmenuj() {
-  const kratky = n => n.replace(/,?\s*(příspěvková organizace|p\.\s*o\.)\s*$/i, '').trim().slice(0, 80);
   (data && data.odesilatele || []).filter(o => o.org && o.org.nazev && o.jmeno === 'IČO ' + o.org.ico && !prejmenovano.has(o.k))
-    .slice(0, 1).forEach(o => { prejmenovano.add(o.k); volej('sprava_prejmenovat', { k: o.k, jmeno: kratky(o.org.nazev) }); });
+    .slice(0, 1).forEach(o => { prejmenovano.add(o.k); volej('sprava_prejmenovat', { k: o.k, jmeno: kratkyNazev(o.org.nazev) }); });
 }
 function chyba(text) { zprava('chyba', text); toast(text); $('zprava').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 function icoOk(c) { c = ('00000000' + c).slice(-8); let s = 0; for (let i = 0; i < 7; i++) s += c[i] * (8 - i); return (11 - s % 11) % 10 === Number(c[7]); }
@@ -253,15 +257,18 @@ function vykresli() {
       '<span class="org-meta">' + (o.org ? 'IČO ' + esc(o.org.ico) : '⚠️ bez IČO') + (stary ? ' · ⚠️ převést' : '') +
         ' · 👤 ' + osoby.length + ' · ' + o.pocet + ' dokl.' + (o.aktivni ? '' : ' · vypnuta') + '</span></div>' +
       '<div class="org-detail"' + (otevrena ? '' : ' hidden') + '>' +
-      '<div class="info">' + (o.org ? esc(o.org.nazev) + (o.org.adresa ? ', ' + esc(o.org.adresa) : '') : '⚠️ Chybí IČO – na dokladech se nekontroluje odběratel (Více…)') +
+      '<div class="info">' + (o.org ? 'Úplný název (z ARES, pro kontrolu dokladů): ' + esc(o.org.nazev) + (o.org.adresa ? ', ' + esc(o.org.adresa) : '') : '⚠️ Chybí IČO – na dokladech se nekontroluje odběratel (Více…)') +
         (o.posledni ? '<br>Naposledy odesláno ' + esc(o.posledni) : '') + '</div>' +
+      (stary ? '' : '<div style="display:flex;gap:8px;align-items:center;margin:4px 0 8px"><label style="white-space:nowrap;font-weight:600">Zobrazovat jako:</label>' +
+        '<input type="text" data-a="zobrazit" value="' + esc(o.jmeno) + '" style="flex:1;min-width:0">' +
+        '<button class="tlacitko vedlejsi male" data-a="zobrazitUlozit" style="margin:0">Uložit</button></div>') +
       (stary ? '<div class="zprava" style="display:block;background:#fdf3dc;margin:8px 0;padding:10px;border-radius:8px">Záznam ze starší verze: <b>' + esc(o.jmeno) + '</b> je člověk, ne organizace. ' +
         (cile.length && !o.pocet ? '<div style="margin-top:8px"><b>a)</b> Patří do organizace, která už v seznamu je: přesune se do ní jako odesílatel a tento záznam zmizí.' +
           '<div style="display:flex;gap:8px;margin-top:6px"><select data-a="cil" style="flex:1;min-width:0;padding:7px">' +
           cile.map(x => '<option value="' + esc(x.k) + '"' + (o.org && x.org && x.org.ico === o.org.ico ? ' selected' : '') + '>' + esc(x.jmeno) + (x.org ? ' (IČO ' + esc(x.org.ico) + ')' : '') + '</option>').join('') +
           '</select><button class="tlacitko hlavni male" data-a="presunout" style="margin:0">Přesunout</button></div></div>' : '') +
         '<div style="margin-top:8px">' + (cile.length && !o.pocet ? '<b>b)</b> ' : '') + 'Udělat z něj organizaci: záznam dostane tento název, ' + esc(o.jmeno) + ' bude její odesílatel, odkaz i doklady zůstanou.' +
-        '<div style="display:flex;gap:8px;margin-top:6px"><input type="text" data-a="prevestNazev" placeholder="Název organizace (krátce)" value="' + esc(o.org ? o.org.nazev : '') + '">' +
+        '<div style="display:flex;gap:8px;margin-top:6px"><input type="text" data-a="prevestNazev" placeholder="Název organizace (krátce)" value="' + esc(o.org ? kratkyNazev(o.org.nazev) : '') + '">' +
         '<button class="tlacitko hlavni male" data-a="prevest" style="margin:0">Převést</button></div></div></div>' : '') +
       '<div style="margin:8px 0 4px"><b>Odesílatelé</b></div>' +
       (osoby.map((x, i) => '<div class="org-osoba"><span>👤 ' + esc(x.jmeno) +
@@ -277,7 +284,6 @@ function vykresli() {
       '<div data-vice hidden>' +
       '<label class="prepinac"><input type="checkbox" data-a="aktivni"' + (o.aktivni ? ' checked' : '') + '> Aktivní (smí posílat doklady)</label>' +
       '<button class="tlacitko vedlejsi male" data-a="novy">Nový odkaz (starý přestane fungovat)</button>' +
-      '<button class="tlacitko vedlejsi male" data-a="prejmenovat">Přejmenovat</button>' +
       (o.pocet ? '' : '<button class="tlacitko vedlejsi male" data-a="smazat">🗑 Smazat organizaci</button>') +
       '<h3 style="margin:14px 0 4px">IČO, název a sídlo (odběratel na dokladech)</h3>' +
       '<p class="rada" style="margin:0 0 6px">Na tuto organizaci musí být vystavené faktury a smlouvy. Stačí IČO a „Načíst z ARES“, název a sídlo se doplní samy.</p>' +
@@ -339,14 +345,11 @@ function vykresli() {
       .then(ok => ok && toast(pole('ico') ? 'Načteno z ARES a uloženo' : 'IČO odebráno'));
     q('orgUlozit').onclick = ev => volej('sprava_organizace', { k: o.k, ico: pole('ico'), nazev: pole('orgNazev'), adresa: pole('orgAdresa') }, ev.target)
       .then(ok => ok && toast('Uloženo'));
-    q('prejmenovat').onclick = () => {
-      const v = r.querySelector('[data-vice]');
-      if (v.querySelector('[data-prejm]')) return;
-      const box = document.createElement('div'); box.dataset.prejm = '1'; box.style.cssText = 'display:flex;gap:8px;margin-top:6px';
-      box.innerHTML = '<input type="text" value="' + esc(o.jmeno) + '"><button class="tlacitko hlavni male" style="margin:0">Uložit</button>';
-      box.querySelector('button').onclick = e2 => volej('sprava_prejmenovat', { k: o.k, jmeno: box.querySelector('input').value }, e2.target);
-      q('prejmenovat').after(box);
-    };
+    if (q('zobrazitUlozit')) {
+      const ulozit = ev => { if (pole('zobrazit') && pole('zobrazit') !== o.jmeno) volej('sprava_prejmenovat', { k: o.k, jmeno: pole('zobrazit') }, ev.target).then(ok => ok && toast('Uloženo')); };
+      q('zobrazitUlozit').onclick = ulozit;
+      q('zobrazit').onkeydown = ev => { if (ev.key === 'Enter') ulozit(ev); };
+    }
     s.append(r);
   });
   s.classList.toggle('zamereno', data.odesilatele.some(o => otevreneOrg.has(o.k)));
