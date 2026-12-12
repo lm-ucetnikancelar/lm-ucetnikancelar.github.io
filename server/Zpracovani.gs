@@ -24,11 +24,13 @@ const DK = {
   DOKLAD: 1, PRIJATO: 2, KDO: 3, DRUH: 4, DATUM: 5, SPLATNOST: 6, DODAVATEL: 7, ICO: 8, CISLO: 9, VS: 10,
   POPIS: 11, CASTKA: 12, MENA: 13, UHRADA: 14, CITELNOST: 15, UPOZORNENI: 16, KONTROLA: 17, KONTROLA_DNE: 18,
   OZNAMENO: 19, SOUBOR: 20, ORIGINAL: 21, POZN_ODES: 22, POZN_UCETNI: 23, STAV: 24, POKUSY: 25, ZAVAZNOST: 26, ZAUCTOVANO: 27, OTISK: 28, NENI_DUP: 29,
+  ODBERATEL: 30, ODB_ICO: 31,
 };
 const DK_HLAVICKA = ['Doklad', 'Přijato', 'Odesílatel', 'Druh', 'Datum dokladu', 'Splatnost', 'Dodavatel', 'IČO',
   'Číslo dokladu', 'Var. symbol', 'Popis', 'Částka vč. DPH', 'Měna', 'Úhrada', 'Čitelnost', 'Upozornění', 'Kontrola',
   'Zkontrolováno dne', 'Oznámeno odesílateli', 'Soubor (upravený)', 'Originál', 'Poznámka odesílatele',
-  'Poznámka účetní', 'Stav zpracování', 'Pokusy', 'Závažnost', 'Zaúčtováno', 'Otisk souboru', 'Není duplicita'];
+  'Poznámka účetní', 'Stav zpracování', 'Pokusy', 'Závažnost', 'Zaúčtováno', 'Otisk souboru', 'Není duplicita',
+  'Odběratel na dokladu', 'IČO odběratele'];
 const DRUHY = { hotovost: 'Hotovost', faktura: 'Faktura', predpis: 'Předpis', jine: 'Jiné' };
 const UHRADY = { hotove: 'Hotově', kartou: 'Kartou', prevodem: 'Převodem', neuvedeno: '' };
 const CITELNOST = { dobra: 'Dobrá', zhorsena: 'Zhoršená', spatna: 'Špatná' };
@@ -199,7 +201,7 @@ async function zpracujDoklad_(ss, dk, radek, data, klic) {
   const v = rozpoznejDoklad_(vstup, klic);
   v.otisk = otiskSouboru_(id);
   r[DK.OTISK - 1] = v.otisk;
-  const kontroly = kontrolaDokladu_(v, data, radek - 2);
+  const kontroly = kontrolaDokladu_(v, data, radek - 2, organizaceOdesilatele_(ss, r[DK.KDO - 1]));
   const prev = String(r[DK.UPOZORNENI - 1] || '');
   if (prev && prev.indexOf('Nezpracováno') !== 0) kontroly.texty.unshift(prev);
 
@@ -236,6 +238,8 @@ async function zpracujDoklad_(ss, dk, radek, data, klic) {
   nastav(DK.UPOZORNENI, kontroly.texty.join('; '));
   nastav(DK.ZAVAZNOST, kontroly.zavaznost);
   nastav(DK.SOUBOR, upraveny);
+  nastav(DK.ODBERATEL, String(v.odberatel || '').slice(0, 150));
+  nastav(DK.ODB_ICO, icoZTextu_(v.odberatel_ico));
   nastav(DK.STAV, 'Hotovo');
   if (kontroly.duplicita) {
     nastav(DK.STAV, 'Duplicita');
@@ -248,6 +252,7 @@ async function zpracujDoklad_(ss, dk, radek, data, klic) {
   }
   // IČO a VS jako text (nuly na začátku)
   dk.getRange(radek, DK.VS).setNumberFormat('@');
+  dk.getRange(radek, DK.ODB_ICO).setNumberFormat('@');
   dk.getRange(radek, 1, 1, DK_HLAVICKA.length).setValues([radekData]);
 
   // Položky
@@ -272,6 +277,12 @@ const AI_POKYN = [
   '"jine" = cokoli jiného (dobropis, výpis, potvrzení, smlouva bez platby).',
   'datum = datum vystavení / uskutečnění plnění, splatnost = datum splatnosti, obojí ve formátu RRRR-MM-DD.',
   'dodavatel = název prodejce / vystavitele, ico = jeho IČO (8 číslic), cislo = číslo dokladu, vs = variabilní symbol.',
+  'dodavatel_adresa = sídlo dodavatele, jak je na dokladu; dodavatel_dic = DIČ dodavatele (např. CZ12345678), jen když je uvedené.',
+  'odberatel = název odběratele (kupující, objednatel, pro koho je doklad vystavený, u smlouvy druhá smluvní strana), odberatel_ico = jeho IČO,',
+  'odberatel_adresa = jeho sídlo, jak je na dokladu. Když odběratel na dokladu není, nech prázdné. Nezaměňuj dodavatele a odběratele.',
+  'duzp = datum uskutečnění zdanitelného plnění (DUZP), jen když je uvedené, RRRR-MM-DD. dph_uvedeno = true, když doklad uvádí sazbu a výši DPH.',
+  'smlouva = true, když je dokument smlouva, dodatek ke smlouvě nebo objednávka potvrzená oběma stranami.',
+  'podpis = jen u smlouvy: ano = podepsaná oběma stranami (i elektronicky), ne = chybí podpis některé strany; u ostatních neuvedeno.',
   'popis = stručně česky, co bylo koupeno (max 10 slov). castka = celková částka k úhradě vč. DPH. mena = ISO kód měny (Kč = CZK, € = EUR).',
   'uhrada: hotove / kartou / prevodem / neuvedeno.',
   'polozky = jednotlivé řádky dokladu (nejvýš 40); cena = cena řádku celkem vč. DPH.',
@@ -288,6 +299,10 @@ const AI_SCHEMA = {
   properties: {
     druh: { type: 'STRING', enum: ['hotovost', 'faktura', 'predpis', 'jine'] },
     datum: { type: 'STRING' }, splatnost: { type: 'STRING' }, dodavatel: { type: 'STRING' }, ico: { type: 'STRING' },
+    dodavatel_adresa: { type: 'STRING' }, dodavatel_dic: { type: 'STRING' },
+    odberatel: { type: 'STRING' }, odberatel_ico: { type: 'STRING' }, odberatel_adresa: { type: 'STRING' },
+    duzp: { type: 'STRING' }, dph_uvedeno: { type: 'BOOLEAN' }, smlouva: { type: 'BOOLEAN' },
+    podpis: { type: 'STRING', enum: ['ano', 'ne', 'neuvedeno'] },
     cislo: { type: 'STRING' }, vs: { type: 'STRING' }, popis: { type: 'STRING' },
     castka: { type: 'NUMBER', nullable: true }, mena: { type: 'STRING' },
     uhrada: { type: 'STRING', enum: ['hotove', 'kartou', 'prevodem', 'neuvedeno'] },
@@ -301,7 +316,8 @@ const AI_SCHEMA = {
       ramecek: { type: 'ARRAY', items: { type: 'INTEGER' } } }, required: ['horni_okraj', 'ramecek'] } },
   },
   required: ['druh', 'datum', 'dodavatel', 'castka', 'citelnost', 'jistota', 'stranky'],
-  propertyOrdering: ['druh', 'datum', 'splatnost', 'dodavatel', 'ico', 'cislo', 'vs', 'popis', 'castka', 'mena', 'uhrada',
+  propertyOrdering: ['druh', 'smlouva', 'datum', 'splatnost', 'duzp', 'dodavatel', 'ico', 'dodavatel_adresa', 'dodavatel_dic',
+    'odberatel', 'odberatel_ico', 'odberatel_adresa', 'cislo', 'vs', 'popis', 'castka', 'mena', 'uhrada', 'dph_uvedeno', 'podpis',
     'polozky', 'citelnost', 'jistota', 'problem', 'stranky'],
 };
 
@@ -362,7 +378,7 @@ function rozpoznejDoklad_(vstup, klic, znovu) {
 // ============================================================================
 // KONTROLY – barevné upozornění (0 = v pořádku, 1 = oranžová, 2 = červená)
 // ============================================================================
-function kontrolaDokladu_(v, data, index) {
+function kontrolaDokladu_(v, data, index, org) {
   const texty = [];
   let z = 0;
   const cervena = t => { texty.push(t); z = 2; };
@@ -385,7 +401,8 @@ function kontrolaDokladu_(v, data, index) {
     const soucet = ceny.reduce((a, b) => a + b, 0);
     if (Math.abs(soucet - v.castka) > 1) oranzova('Součet položek (' + soucet.toFixed(2) + ') nesedí na celkovou částku');
   }
-  if (v.druh === 'jine') oranzova('Nezařazený druh dokladu');
+  if (v.druh === 'jine' && v.smlouva !== true) oranzova('Nezařazený druh dokladu');
+  kontrolaNalezitosti_(v, org, cervena, oranzova);
   if (v.druh !== 'hotovost' && v.splatnost) {
     const s = datumZTextu_(v.splatnost);
     if (s && s.getTime() < Date.now() - 864e5) oranzova('Po splatnosti');
@@ -396,6 +413,88 @@ function kontrolaDokladu_(v, data, index) {
   else if (dup) oranzova('Možná duplicita s ' + dup.doklad);
   if (v.problem) texty.push('AI: ' + String(v.problem).slice(0, 120));
   return { texty, zavaznost: z, duplicita };
+}
+
+// ============================================================================
+// NÁLEŽITOSTI DOKLADU (faktura, předpis, smlouva; hotovost nad 10 000 Kč)
+// Odběratel se porovnává s organizací odesílatele (Správa → odesílatel → Více… → Organizace).
+// Jiné IČO odběratele = červená (doklad je na jinou organizaci), ostatní nedostatky oranžově.
+// ============================================================================
+function kontrolaNalezitosti_(v, org, cervena, oranzova) {
+  const smlouva = v.smlouva === true;
+  const plny = smlouva || v.druh === 'faktura' || v.druh === 'predpis';
+  let odbIco = icoZTextu_(v.odberatel_ico);
+  if (odbIco && odbIco === icoZTextu_(v.ico)) odbIco = '';   // AI zaměnila dodavatele za odběratele
+  const vysoka = typeof v.castka === 'number' && v.castka > 10000 && menaKod_(v.mena) === 'CZK';
+
+  if (org && org.ico && (plny || vysoka || odbIco)) {
+    const kdo = org.nazev || 'organizace';
+    if (!odbIco) oranzova('Chybí IČO odběratele (má být ' + org.ico + ' ' + kdo + ')');
+    else if (odbIco !== org.ico) cervena('Doklad je vystavený na jiné IČO odběratele (' + odbIco + '), ' + kdo + ' má IČO ' + org.ico);
+    if (!String(v.odberatel || '').trim()) oranzova('Chybí název odběratele');
+    else if (org.nazev && !podobnyNazev_(v.odberatel, org.nazev)) oranzova('Název odběratele „' + String(v.odberatel).slice(0, 80) + '“ se liší od „' + org.nazev + '“');
+    if (!String(v.odberatel_adresa || '').trim()) oranzova('Chybí adresa odběratele');
+    else if (org.adresa && !podobnaAdresa_(v.odberatel_adresa, org.adresa)) oranzova('Adresa odběratele „' + String(v.odberatel_adresa).slice(0, 80) + '“ nesedí na „' + org.adresa + '“');
+  }
+  if (!plny) return;
+
+  // Dodavatel (§ 29 zákona o DPH, § 11 zákona o účetnictví)
+  const icoD = icoZTextu_(v.ico);
+  if (!icoD) oranzova('Chybí IČO dodavatele');
+  else if (!icoPlatne_(icoD)) oranzova('IČO dodavatele ' + icoD + ' je neplatné');
+  if (!String(v.dodavatel_adresa || '').trim()) oranzova('Chybí sídlo dodavatele');
+  if (smlouva) {
+    if (v.podpis === 'ne') oranzova('Smlouva není podepsaná oběma stranami');
+    return;
+  }
+  if (!String(v.cislo || '').trim()) oranzova('Chybí číslo dokladu');
+  if (!String(v.popis || '').trim() && !(v.polozky || []).length) oranzova('Chybí předmět plnění (co se dodává)');
+  // Plátce DPH (uvádí DIČ): daňový doklad musí mít DUZP a sazbu/výši DPH
+  if (v.druh === 'faktura' && /^[A-Z]{2}\d{8,10}$/.test(String(v.dodavatel_dic || '').replace(/\s/g, '').toUpperCase())) {
+    if (!datumZTextu_(v.duzp)) oranzova('Chybí datum zdanitelného plnění (DUZP)');
+    if (v.dph_uvedeno === false) oranzova('Chybí sazba a výše DPH');
+  }
+}
+
+/** Organizace (škola) odesílatele podle jména, nebo null. */
+function organizaceOdesilatele_(ss, jmeno) {
+  const sh = ss.getSheetByName(LIST_ODESILATELE);
+  if (!sh || sh.getLastRow() < 2 || sh.getMaxColumns() < OD.ORG_DIC) return null;
+  const hledam = String(jmeno || '').trim();
+  const r = sh.getRange(2, 1, sh.getLastRow() - 1, OD.ORG_DIC).getValues().find(x => String(x[OD.JMENO - 1]).trim() === hledam);
+  if (!r || !r[OD.ORG_ICO - 1]) return null;
+  return { ico: icoZTextu_(r[OD.ORG_ICO - 1]), nazev: String(r[OD.ORG_NAZEV - 1]).trim(), adresa: String(r[OD.ORG_ADRESA - 1]).trim() };
+}
+
+function icoZTextu_(t) {
+  const c = String(t == null ? '' : t).replace(/\D/g, '');
+  if (!c) return '';
+  return c.length < 8 ? ('00000000' + c).slice(-8) : c.slice(0, 10);
+}
+
+const ZKRATKY_NAZVU = /\b(prispevkova organizace|p ?o|zakladni skola|zs|materska skola|ms|stredni skola|ss|skola|a ?s|s ?r ?o|spol|z ?s|o ?p ?s|z ?u|v ?o ?s|k ?s|obec|mesto|statutarni)\b/g;
+function bezDiakritiky_(t) {
+  return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+/** Název na dokladu odpovídá organizaci: všechna podstatná slova kratšího názvu jsou v delším (zkratky ZŠ, p. o. atd. se nepočítají). */
+function podobnyNazev_(a, b) {
+  const slova = t => bezDiakritiky_(t).replace(ZKRATKY_NAZVU, ' ').split(' ').filter(w => w.length >= 3);
+  const x = slova(a), y = slova(b);
+  if (!x.length || !y.length) return true;
+  const [kratsi, delsi] = x.length <= y.length ? [x, y] : [y, x];
+  const mnozina = new Set(delsi);
+  const shoda = kratsi.filter(w => mnozina.has(w) || delsi.some(d => d.indexOf(w) === 0 || w.indexOf(d) === 0)).length;
+  return shoda / kratsi.length >= 0.75;
+}
+/** Adresa odpovídá: stejné PSČ (když je na obou) a stejné číslo popisné / orientační. */
+function podobnaAdresa_(a, b) {
+  const psc = t => { const m = /\b(\d{3}) ?(\d{2})\b/.exec(String(t)); return m ? m[1] + m[2] : ''; };
+  const pa = psc(a), pb = psc(b);
+  if (pa && pb && pa !== pb) return false;
+  const cisla = t => (String(t).replace(/\b\d{3} ?\d{2}\b/g, ' ').match(/\d+/g) || []);
+  const ca = cisla(a), cb = cisla(b);
+  if (ca.length && cb.length && !ca.some(c => cb.indexOf(c) >= 0)) return false;
+  return true;
 }
 
 function najdiDuplicitu_(v, data, index) {
@@ -739,8 +838,9 @@ function emailyOdesilatelu_(ss) {
   const m = {};
   if (!sh || sh.getLastRow() < 2) return m;
   sh.getRange(2, 1, sh.getLastRow() - 1, OD.EMAIL).getValues().forEach(r => {
-    const e = String(r[OD.EMAIL - 1] || '').trim();
-    if (String(r[OD.JMENO - 1]).trim() && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) m[String(r[OD.JMENO - 1]).trim()] = e;
+    // Může být víc e-mailů oddělených čárkou (např. zástup při nemoci nebo dovolené)
+    const e = String(r[OD.EMAIL - 1] || '').split(/[\s,;]+/).filter(x => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)).join(', ');
+    if (String(r[OD.JMENO - 1]).trim() && e) m[String(r[OD.JMENO - 1]).trim()] = e;
   });
   return m;
 }
@@ -766,6 +866,7 @@ function dokladyProPrehled_(ss) {
       kontrola: r[DK.KONTROLA - 1] === 'Zkontrolováno', vraceno: r[DK.KONTROLA - 1] === 'Vráceno', kontrolaDne: fd(r[DK.KONTROLA_DNE - 1]), oznameno: fd(r[DK.OZNAMENO - 1]),
       soubor: String(r[DK.SOUBOR - 1]), original: String(r[DK.ORIGINAL - 1]), poznUcetni: String(r[DK.POZN_UCETNI - 1]),
       zpracovani: String(r[DK.STAV - 1]),
+      odberatel: String(r[DK.ODBERATEL - 1] || ''), odbIco: String(r[DK.ODB_ICO - 1] || ''),
     };
   });
   return m;
