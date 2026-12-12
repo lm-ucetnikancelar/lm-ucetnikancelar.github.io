@@ -39,7 +39,7 @@
     <div id="z-odesilatele">
       <p class="rada" style="margin:0 0 6px">Každá organizace (škola, firma) má vlastní odkaz a složku na Disku. Uvnitř jsou její odesílatelé.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <input type="text" id="noveJmeno" placeholder="Nová organizace (krátce, např. ZŠ Husova)" style="flex:2;min-width:180px">
+        <input type="text" id="noveJmeno" placeholder="Název (nepovinné, jinak z ARES)" style="flex:2;min-width:180px">
         <input type="text" id="noveIco" inputmode="numeric" placeholder="IČO" style="flex:1;min-width:100px">
         <button class="tlacitko hlavni male" id="pridat" style="margin:0">Přidat organizaci</button>
       </div>
@@ -138,14 +138,25 @@ if (!p.s || !p.a) {
     if (b.dataset.zalozka === 'doklady') volej('sprava_prehled');
   });
   $('pridat').onclick = async ev => {
-    const jmeno = $('noveJmeno').value.trim();
-    if (!jmeno) { zprava('chyba', 'Napište název organizace.'); return; }
+    let jmeno = $('noveJmeno').value.trim();
     const ico = $('noveIco').value.replace(/\D/g, '');
+    if (!jmeno && !ico) { chyba('Napište název organizace nebo její IČO.'); return; }
+    if (ico && !icoOk(ico)) { chyba('IČO ' + ico + ' není platné (8 číslic, kontrolní číslice nesedí).'); return; }
+    // Bez názvu: dočasný název, po načtení z ARES se přejmenuje na název organizace
+    const docasny = !jmeno;
+    if (docasny) jmeno = 'IČO ' + ico;
     if (!(await volej('sprava_pridat', { jmeno }, ev.target))) return;
     $('noveJmeno').value = ''; $('noveIco').value = '';
-    // IČO → celý název a sídlo z ARES (na tuto organizaci musí být doklady vystavené)
     const nova = ico && data.odesilatele.filter(o => o.jmeno === jmeno && !o.org).pop();
-    if (nova && !(await volej('sprava_organizace', { k: nova.k, ico, ares: true }, ev.target))) return;
+    if (nova) {
+      // IČO → celý název a sídlo z ARES (na tuto organizaci musí být doklady vystavené)
+      if (!(await volej('sprava_organizace', { k: nova.k, ico, ares: true }, ev.target))) return;
+      const o = data.odesilatele.find(x => x.k === nova.k);
+      if (docasny && o && o.org && o.org.nazev) {
+        const kratky = o.org.nazev.replace(/,?\s*(příspěvková organizace|p\.\s*o\.)\s*$/i, '').trim().slice(0, 80);
+        await volej('sprava_prejmenovat', { k: nova.k, jmeno: kratky }, ev.target);
+      }
+    }
     toast('Organizace přidána. Přidejte odesílatele nebo jim pošlete odkaz.');
   };
   $('zmenitSlozku').onclick = async ev => {
@@ -184,6 +195,8 @@ async function posli(text, predmet, email) {
   toast('Otevřel se Gmail se zprávou. Text je i ve schránce (Ctrl+V do SMS/WhatsApp).');
 }
 
+function chyba(text) { zprava('chyba', text); toast(text); $('zprava').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+function icoOk(c) { c = ('00000000' + c).slice(-8); let s = 0; for (let i = 0; i < 7; i++) s += c[i] * (8 - i); return (11 - s % 11) % 10 === Number(c[7]); }
 function emailyOk(t) { return String(t || '').split(/[\s,;]+/).filter(Boolean).every(e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)); }
 
 // ---------------------------------------------------------------- zobrazení
@@ -257,7 +270,7 @@ function vykresli() {
     };
     if (stary) q('prevest').onclick = ev => volej('sprava_prevest', { k: o.k, nazev: pole('prevestNazev') }, ev.target).then(ok => ok && toast('Převedeno'));
     q('osPridat').onclick = ev => {
-      if (!emailyOk(pole('osEmail'))) { zprava('chyba', 'E-mail není celý (chybí @ a doména).'); return; }
+      if (!emailyOk(pole('osEmail'))) { chyba('E-mail není celý (chybí @ a doména).'); return; }
       volej('sprava_osoba_pridat', { k: o.k, jmeno: pole('osJmeno'), email: pole('osEmail') }, ev.target).then(ok => ok && toast('Odesílatel přidán'));
     };
     r.querySelectorAll('[data-osoba]').forEach(b => b.onclick = ev =>
