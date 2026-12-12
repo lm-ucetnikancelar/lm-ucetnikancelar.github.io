@@ -28,9 +28,9 @@ const OD_HLAVICKA = ['Jméno odesílatele', 'Aktivní', 'Osobní odkaz', 'Složk
   'Naposledy odesláno', 'Počet dokladů', 'Poznámka', 'Kód', 'E-mail(y)',
   'IČO organizace', 'Název organizace', 'Sídlo organizace', 'DIČ organizace'];
 // Sloupce listu Příjem
-const PR = { CAS: 1, KDO: 2, DOKLAD: 3, STRAN: 4, NAZEV: 5, KB: 6, POZN: 7, SOUBOR: 8, UID: 9, STAV: 10, STRANKY: 11 };
+const PR = { CAS: 1, KDO: 2, DOKLAD: 3, STRAN: 4, NAZEV: 5, KB: 6, POZN: 7, SOUBOR: 8, UID: 9, STAV: 10, STRANKY: 11, POSILA: 12 };
 const PR_HLAVICKA = ['Přijato', 'Odesílatel', 'Doklad', 'Stran', 'Název souboru', 'Velikost (kB)',
-  'Poznámka odesílatele', 'Soubor', 'ID odeslání', 'Stav', 'Soubory stránek'];
+  'Poznámka odesílatele', 'Soubor', 'ID odeslání', 'Stav', 'Soubory stránek', 'Odeslal(a)'];
 
 // ============================================================================
 // PRVOTNÍ NASTAVENÍ – spustit jednou z editoru: vybrat „nastavit“ → Spustit
@@ -257,7 +257,7 @@ function prehled_(sh) {
     const od = Math.max(2, pr.getLastRow() - 29);
     pr.getRange(od, 1, pr.getLastRow() - od + 1, PR_HLAVICKA.length).getValues().reverse().forEach(r => doklady.push({
       cas: r[PR.CAS - 1] ? Utilities.formatDate(new Date(r[PR.CAS - 1]), tz, 'd.M. H:mm') : '',
-      kdo: r[PR.KDO - 1], nazev: r[PR.NAZEV - 1], stran: r[PR.STRAN - 1], url: r[PR.SOUBOR - 1],
+      kdo: r[PR.KDO - 1], posila: String(r[PR.POSILA - 1] || ''), nazev: r[PR.NAZEV - 1], stran: r[PR.STRAN - 1], url: r[PR.SOUBOR - 1],
       stav: r[PR.STAV - 1] || 'Hotovo',
     }));
   }
@@ -345,7 +345,7 @@ function prehledUcetni_() {
       const z = zprac[String(r[PR.DOKLAD - 1])] || null;
       doklady.push({
         den: Utilities.formatDate(d, tz, 'yyyy-MM-dd'), cas: Utilities.formatDate(d, tz, 'H:mm'),
-        kdo: String(r[PR.KDO - 1]), doklad: r[PR.DOKLAD - 1], nazev: r[PR.NAZEV - 1], stran: r[PR.STRAN - 1],
+        kdo: String(r[PR.KDO - 1]), posila: String(r[PR.POSILA - 1] || ''), doklad: r[PR.DOKLAD - 1], nazev: r[PR.NAZEV - 1], stran: r[PR.STRAN - 1],
         url: (z && z.soubor) || r[PR.SOUBOR - 1], pozn: r[PR.POZN - 1], stav: r[PR.STAV - 1] || 'Hotovo', z,
       });
     });

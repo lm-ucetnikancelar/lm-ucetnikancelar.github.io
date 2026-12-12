@@ -113,7 +113,7 @@ function kontrolaSouboru_(nazev, typ, velikost, cfg) {
 
 /**
  * Doklad je kompletní: přidělí číslo, přejmenuje soubory a zapíše řádek do Příjmu.
- * p = { k, uid, stranky: [ID souborů na Disku v pořadí], poznamka }
+ * p = { k, uid, stranky: [ID souborů na Disku v pořadí], poznamka, posila (jméno a příjmení toho, kdo posílá) }
  */
 function dokladHotovy_(od, p) {
   if (!/^[A-Za-z0-9-]{8,64}$/.test(p.uid || '')) throw new Error('Chybí ID odeslání.');
@@ -161,8 +161,13 @@ function dokladHotovy_(od, p) {
       naplanujSpojeni_();
     }
 
-    ss.getSheetByName(LIST_PRIJEM).appendRow([ted, od.jmeno, doklad, soubory.length, nazev, kb,
-      String(p.poznamka || '').slice(0, 500), url, p.uid, stav, stranky]);
+    const pr = ss.getSheetByName(LIST_PRIJEM);
+    if (pr.getRange(1, PR.POSILA).getValue() !== PR_HLAVICKA[PR.POSILA - 1]) {
+      pr.getRange(1, PR.POSILA).setValue(PR_HLAVICKA[PR.POSILA - 1]).setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff');
+    }
+    // Starší uložená stránka v telefonu jméno neposílá → doklad se přijme i tak (nesmí se ztratit)
+    pr.appendRow([ted, od.jmeno, doklad, soubory.length, nazev, kb,
+      String(p.poznamka || '').slice(0, 500), url, p.uid, stav, stranky, String(p.posila || '').replace(/\s+/g, ' ').trim().slice(0, 80)]);
     const sh = ss.getSheetByName(LIST_ODESILATELE);
     sh.getRange(od.radek, OD.POSLEDNI).setValue(ted);
     sh.getRange(od.radek, OD.POCET).setValue((Number(sh.getRange(od.radek, OD.POCET).getValue()) || 0) + 1);

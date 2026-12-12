@@ -294,7 +294,7 @@ function filtruj() {
     if (druh === 'problem' && !(d.z && d.z.zavaznost > 0)) return false;
     if (druh === 'ceka' && d.z && d.z.zpracovani === 'Hotovo') return false;
     if (druh && DRUH[druh] && !(d.z && d.z.druh === druh)) return false;
-    if (q && !(d.doklad + ' ' + d.kdo + ' ' + d.pozn + ' ' + (d.z ? d.z.dodavatel + ' ' + d.z.popis + ' ' + d.z.cislo + ' ' + d.z.ico : '')).toLowerCase().includes(q)) return false;
+    if (q && !(d.doklad + ' ' + d.kdo + ' ' + (d.posila || '') + ' ' + d.pozn + ' ' + (d.z ? d.z.dodavatel + ' ' + d.z.popis + ' ' + d.z.cislo + ' ' + d.z.ico : '')).toLowerCase().includes(q)) return false;
     return true;
   });
 }
@@ -357,7 +357,7 @@ function radekDokladu(d, bezCasu) {
 
   el.innerHTML = '<div class="levo"><div class="r1">' + (bezCasu ? '' : '<span class="c">' + esc(d.cas) + '</span>') +
     '<span class="n">' + esc(d.doklad) + '</span>' + stitek +
-    '<span class="k">' + (zpracovano && z.dodavatel ? '<b>' + esc(z.dodavatel) + '</b> · ' : '') + esc(d.kdo) + (d.stran > 1 ? ' · ' + d.stran + ' str.' : '') + '</span></div>' +
+    '<span class="k">' + (zpracovano && z.dodavatel ? '<b>' + esc(z.dodavatel) + '</b> · ' : '') + esc(d.kdo) + (d.posila ? ' · 👤 ' + esc(d.posila) : '') + (d.stran > 1 ? ' · ' + d.stran + ' str.' : '') + '</span></div>' +
     (zpracovano ? '<div class="r2">' + [z.datum ? 'ze dne ' + dt(z.datum) : '', z.splatnost && z.druh !== 'hotovost' ? 'splatnost ' + dt(z.splatnost) : '',
       z.cislo ? 'č. ' + esc(z.cislo) : '', z.popis ? esc(z.popis) : '', z.uhrada ? esc(z.uhrada) : ''].filter(Boolean).join(' · ') + '</div>' : '') +
     (d.pozn ? '<div class="r2">💬 ' + esc(d.pozn) + '</div>' : '') +
@@ -454,7 +454,7 @@ function nahled(d, original) {
   zavriNahled();
   let box;
   if (siroky) { box = panel; } else { box = document.createElement('div'); box.className = 'nahled'; box.id = 'nahled'; document.body.append(box); }
-  box.innerHTML = '<div class="lista"><b>' + esc(d.doklad) + ' · ' + esc(d.kdo) + '</b>' +
+  box.innerHTML = '<div class="lista"><b>' + esc(d.doklad) + ' · ' + esc(d.kdo) + (d.posila ? ' · ' + esc(d.posila) : '') + '</b>' +
     (orig ? '<button data-v="u">Upravený</button><button data-v="o">Originál</button>' : '') +
     '<a target="_blank" data-v="nova">Otevřít v nové kartě</a><button data-v="x">✕ Zavřít</button></div><iframe allow="autoplay"></iframe>';
   const ukaz = o => {
@@ -510,11 +510,11 @@ function vykresliOznameni() {
 }
 
 function exportCsv() {
-  const h = ['Doklad', 'Přijato', 'Odesílatel', 'Druh', 'Datum dokladu', 'Splatnost', 'Dodavatel', 'IČO', 'Číslo dokladu', 'Var. symbol',
+  const h = ['Doklad', 'Přijato', 'Odesílatel', 'Odeslal(a)', 'Druh', 'Datum dokladu', 'Splatnost', 'Dodavatel', 'IČO', 'Číslo dokladu', 'Var. symbol',
     'Popis', 'Částka vč. DPH', 'Měna', 'Úhrada', 'Upozornění', 'Kontrola', 'Oznámeno', 'Zaúčtováno', 'Poznámka odesílatele', 'Poznámka účetní', 'Odkaz'];
   const bunka = v => { const s = String(v == null ? '' : v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const radky = vyber.map(d => { const z = d.z || {};
-    return [d.doklad, dt(d.den) + ' ' + d.cas, d.kdo, DRUH[z.druh] || '', dt(z.datum), dt(z.splatnost), z.dodavatel, z.ico, z.cislo, z.vs, z.popis,
+    return [d.doklad, dt(d.den) + ' ' + d.cas, d.kdo, d.posila || '', DRUH[z.druh] || '', dt(z.datum), dt(z.splatnost), z.dodavatel, z.ico, z.cislo, z.vs, z.popis,
       typeof z.castka === 'number' ? String(z.castka).replace('.', ',') : '', z.mena, z.uhrada, z.upozorneni, z.kontrola ? 'Schváleno k proplacení ' + dt(z.kontrolaDne) : z.vraceno ? 'Vráceno ' + dt(z.kontrolaDne) : '',
       dt(z.oznameno), dt(z.zauctovano), d.pozn, z.poznUcetni, d.url]; });
   const csv = '﻿' + [h].concat(radky).map(r => r.map(bunka).join(';')).join('\r\n');

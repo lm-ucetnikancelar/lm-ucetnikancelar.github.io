@@ -24,13 +24,13 @@ const DK = {
   DOKLAD: 1, PRIJATO: 2, KDO: 3, DRUH: 4, DATUM: 5, SPLATNOST: 6, DODAVATEL: 7, ICO: 8, CISLO: 9, VS: 10,
   POPIS: 11, CASTKA: 12, MENA: 13, UHRADA: 14, CITELNOST: 15, UPOZORNENI: 16, KONTROLA: 17, KONTROLA_DNE: 18,
   OZNAMENO: 19, SOUBOR: 20, ORIGINAL: 21, POZN_ODES: 22, POZN_UCETNI: 23, STAV: 24, POKUSY: 25, ZAVAZNOST: 26, ZAUCTOVANO: 27, OTISK: 28, NENI_DUP: 29,
-  ODBERATEL: 30, ODB_ICO: 31,
+  ODBERATEL: 30, ODB_ICO: 31, POSILA: 32,
 };
 const DK_HLAVICKA = ['Doklad', 'Přijato', 'Odesílatel', 'Druh', 'Datum dokladu', 'Splatnost', 'Dodavatel', 'IČO',
   'Číslo dokladu', 'Var. symbol', 'Popis', 'Částka vč. DPH', 'Měna', 'Úhrada', 'Čitelnost', 'Upozornění', 'Kontrola',
   'Zkontrolováno dne', 'Oznámeno odesílateli', 'Soubor (upravený)', 'Originál', 'Poznámka odesílatele',
   'Poznámka účetní', 'Stav zpracování', 'Pokusy', 'Závažnost', 'Zaúčtováno', 'Otisk souboru', 'Není duplicita',
-  'Odběratel na dokladu', 'IČO odběratele'];
+  'Odběratel na dokladu', 'IČO odběratele', 'Odeslal(a)'];
 const DRUHY = { hotovost: 'Hotovost', faktura: 'Faktura', predpis: 'Předpis', jine: 'Jiné' };
 const UHRADY = { hotove: 'Hotově', kartou: 'Kartou', prevodem: 'Převodem', neuvedeno: '' };
 const CITELNOST = { dobra: 'Dobrá', zhorsena: 'Zhoršená', spatna: 'Špatná' };
@@ -163,6 +163,7 @@ function prevezmiZPrijmu_(ss, dk) {
     radek[DK.DOKLAD - 1] = doklad;
     radek[DK.PRIJATO - 1] = r[PR.CAS - 1];
     radek[DK.KDO - 1] = r[PR.KDO - 1];
+    radek[DK.POSILA - 1] = r[PR.POSILA - 1] || '';
     radek[DK.ORIGINAL - 1] = r[PR.SOUBOR - 1];
     radek[DK.SOUBOR - 1] = r[PR.SOUBOR - 1];
     radek[DK.POZN_ODES - 1] = r[PR.POZN - 1];
