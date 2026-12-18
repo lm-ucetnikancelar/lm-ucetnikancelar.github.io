@@ -199,11 +199,11 @@
     <div id="z-odesilatele" hidden>
       <h2 style="margin:4px 0 6px;font-size:1.05rem">⚙️ Nastavení – odesílatelé a zkratky</h2>
       <p class="rada" style="margin-top:0">Kdo smí posílat doklady. Napište jméno a e-mail a klepněte na <b>Přidat a poslat odkaz</b>: člověku hned přijde e-mail s odkazem a návodem. Novou školu nebo firmu založí správce.<br>
-        Do políček <b>zkratka</b> si můžete napsat krátký název účetní jednotky nebo osoby (např. ZŠ Lib, LM). U dokladů se pak ukáže místo celého jména.</p>
+        Do políček <b>zkratka</b> můžete napsat krátký název účetní jednotky nebo osoby (např. ZŠ Lib, LM). U dokladů se pak ukáže místo celého jména.</p>
       <div id="odesilatele"></div>
+      <details class="plocha" id="plocha" style="margin-top:14px;font-size:.88rem"></details>
     </div>
 
-    <details class="plocha" id="plocha"></details>
   </div>
 </div>
 
@@ -631,17 +631,25 @@ function vykresliOdesilatele() {
     const r = rozepsano[o.k] || {};
     const zk = data.zkratky || { o: {}, p: {} };
     const zkPole = (typ, klic, hodnota) => '<input type="text" data-zk="' + typ + '" data-klic="' + esc(klic) + '" value="' + esc(hodnota || '') + '" maxlength="15" placeholder="zkratka" title="Zkratka, která se ukáže u dokladů" style="width:90px;padding:4px 6px;border:1px solid #d0d7de;border-radius:6px;font:inherit;font-size:.82rem">';
-    s.innerHTML = '<h3><span style="display:flex;gap:8px;align-items:center">' + (data.zkratky ? zkPole('o', o.k, zk.o[o.k]) : '') + esc(o.jmeno) + '</span>' + (o.aktivni ? '' : ' <small style="color:#b3261e">vypnutá – posílání nefunguje, napište správci</small>') + '</h3>' +
-      (o.osoby.length ? o.osoby.map((x, i) => '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid #eee">' +
-        (data.zkratky ? zkPole('p', x.jmeno, zk.p[x.jmeno]) : '') +
-        '<span style="flex:1;min-width:180px">👤 <b>' + esc(x.jmeno) + '</b>' + (x.email ? ' <small style="color:#666">· ' + esc(x.email) + '</small>' : ' <small style="color:#b3261e">· bez e-mailu</small>') + '</span>' +
+    const zkPopis = (typ, klic, hodnota) => data.zkratky ? '<label style="display:inline-flex;gap:5px;align-items:center;font-size:.78rem;color:#666">zkratka ' + zkPole(typ, klic, hodnota) + '</label>' : '';
+    const pole = 'flex:2;min-width:160px;padding:6px 8px;border:1px solid #d0d7de;border-radius:7px;font:inherit';
+    s.innerHTML =
+      // Účetní jednotka: název, pod ním její zkratka
+      '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><b style="font-size:1.05rem">🏫 ' + esc(o.jmeno) + '</b>' + zkPopis('o', o.k, zk.o[o.k]) +
+        (o.aktivni ? '' : ' <small style="color:#b3261e">vypnutá – posílání nefunguje, napište správci</small>') + '</div>' +
+      '<div style="font-size:.8rem;color:#666;margin:6px 0 2px">Odesílatelé za ' + esc(o.jmeno) + '</div>' +
+      (o.osoby.length ? o.osoby.map((x, i) => '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:4px 0 4px 12px;border-bottom:1px solid #eee">' +
+        '<span style="min-width:180px">👤 <b>' + esc(x.jmeno) + '</b>' + (x.email ? ' <small style="color:#666">· ' + esc(x.email) + '</small>' : ' <small style="color:#b3261e">· bez e-mailu</small>') + '</span>' +
+        zkPopis('p', x.jmeno, zk.p[x.jmeno]) + '<span style="flex:1"></span>' +
         (x.email && o.aktivni ? '<button class="tlacitko vedlejsi male" style="margin:0" data-znovu="' + i + '">✉️ Poslat odkaz znovu</button>' : '') +
         '<button class="tlacitko vedlejsi male" style="margin:0;color:#b3261e" data-odebrat="' + i + '">✕ Odebrat</button></div>').join('')
-        : '<p class="rada" style="margin:2px 0">Zatím nikdo.</p>') +
-      (o.aktivni ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">' +
-        '<input type="text" data-jmeno placeholder="Jméno Příjmení" value="' + esc(r.jmeno || '') + '" style="flex:2;min-width:160px;padding:9px;border:1px solid #d0d7de;border-radius:8px;font:inherit">' +
-        '<input type="email" inputmode="email" data-email placeholder="E-mail" value="' + esc(r.email || '') + '" style="flex:2;min-width:160px;padding:9px;border:1px solid #d0d7de;border-radius:8px;font:inherit">' +
-        '<button class="tlacitko zlate male" style="margin:0" data-pridat>➕ Přidat a poslat odkaz</button></div>' : '');
+        : '<p class="rada" style="margin:2px 0 2px 12px">Zatím nikdo.</p>') +
+      (o.aktivni ? '<div style="margin-top:10px;padding:8px 10px;background:#f6f8fa;border-radius:8px">' +
+        '<div style="font-size:.85rem;margin-bottom:6px">➕ Přidat nového odesílatele do <b>' + esc(o.jmeno) + '</b></div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+        '<input type="text" data-jmeno placeholder="Jméno Příjmení" value="' + esc(r.jmeno || '') + '" style="' + pole + '">' +
+        '<input type="email" inputmode="email" data-email placeholder="E-mail" value="' + esc(r.email || '') + '" style="' + pole + '">' +
+        '<button class="tlacitko zlate male" style="margin:0" data-pridat>Přidat a poslat odkaz</button></div></div>' : '');
     const j = s.querySelector('[data-jmeno]'), m = s.querySelector('[data-email]');
     if (j) [j, m].forEach(x => x.oninput = () => { rozepsano[o.k] = { jmeno: j.value, email: m.value }; });
     const pridat = s.querySelector('[data-pridat]');
