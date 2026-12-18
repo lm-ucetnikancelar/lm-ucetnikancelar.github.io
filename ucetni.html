@@ -619,7 +619,8 @@ function vykresliOznameni() {
     : '<p class="rada">Zatím nebyl odeslán žádný e-mail.</p>';
 }
 
-const rozepsano = {};   // rozepsaný formulář (jméno, e-mail) přežije obnovení seznamu
+const rozepsano = {};
+const ulozeneZk = new Set();   // právě uložené zkratky → na chvíli zelené ✓   // rozepsaný formulář (jméno, e-mail) přežije obnovení seznamu
 function vykresliOdesilatele() {
   const box = $('odesilatele');
   if (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;   // nepřepisovat při psaní
@@ -632,7 +633,7 @@ function vykresliOdesilatele() {
     const zk = data.zkratky || { o: {}, p: {} };
     const zkPole = (typ, klic, hodnota) => '<input type="text" data-zk="' + typ + '" data-klic="' + esc(klic) + '" value="' + esc(hodnota || '') + '" maxlength="15" placeholder="zkratka" title="Zkratka, která se ukáže u dokladů" style="width:90px;padding:4px 6px;border:1px solid #d0d7de;border-radius:6px;font:inherit;font-size:.82rem">';
     const zkPopis = (typ, klic, hodnota) => data.zkratky ? '<label style="display:inline-flex;gap:5px;align-items:center;font-size:.78rem;color:#666">zkratka ' + zkPole(typ, klic, hodnota) +
-      '<button type="button" data-zkulozit class="tlacitko zlate male" style="margin:0;padding:3px 9px;font-size:.78rem;visibility:hidden">Uložit</button></label>' : '';
+      (ulozeneZk.has(typ + klic) ? '<span data-zkstav style="color:#1a7f37;font-weight:600">✓ uloženo</span>' : '<span data-zkstav style="visibility:hidden">Enter = uložit</span>') + '</label>' : '';
     const pole = 'flex:2;min-width:160px;padding:6px 8px;border:1px solid #d0d7de;border-radius:7px;font:inherit';
     s.innerHTML =
       // Účetní jednotka: název, pod ním její zkratka
@@ -664,23 +665,24 @@ function vykresliOdesilatele() {
       if (await volej('ucetni_osoba_pridat', { k: o.k, jmeno, email }, ev.target)) toast('Přidáno. Odkaz s návodem odešel na ' + email);
       else { rozepsano[o.k] = { jmeno, email }; vykresliOdesilatele(); $('zprava').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
     };
-    // Zkratka: po změně se ukáže tlačítko Uložit (uloží i Enter nebo klepnutí jinam)
+    // Zkratka: při psaní nápověda „Enter = uložit“, po uložení zelené ✓ (uloží i klepnutí jinam)
     s.querySelectorAll('[data-zk]').forEach(inp => {
-      const tl = inp.parentElement.querySelector('[data-zkulozit]');
+      const st = inp.parentElement.querySelector('[data-zkstav]');
       const puvodni = inp.value;
       let uklada = false;
       const uloz = async () => {
         if (uklada || inp.value.trim() === puvodni.trim()) return;
-        uklada = true; tl.textContent = 'Ukládám…'; inp.blur();
+        uklada = true; st.textContent = 'ukládám…'; inp.blur();
         const typ = inp.dataset.zk, klic = inp.dataset.klic;
-        if (await volej('ucetni_zkratka', typ === 'o' ? { typ, k: klic, zkratka: inp.value } : { typ, jmeno: klic, zkratka: inp.value }, tl)) toast(inp.value.trim() ? 'Zkratka uložena ✓' : 'Zkratka smazána');
+        if (await volej('ucetni_zkratka', typ === 'o' ? { typ, k: klic, zkratka: inp.value } : { typ, jmeno: klic, zkratka: inp.value })) {
+          ulozeneZk.add(typ + klic); vykresliOdesilatele();
+          setTimeout(() => { ulozeneZk.delete(typ + klic); vykresliOdesilatele(); }, 4000);
+        } else st.textContent = 'Enter = uložit';
         uklada = false;
       };
-      inp.oninput = () => { tl.style.visibility = inp.value.trim() !== puvodni.trim() ? 'visible' : 'hidden'; };
+      inp.oninput = () => { st.textContent = 'Enter = uložit'; st.style.color = ''; st.style.fontWeight = ''; st.style.visibility = inp.value.trim() !== puvodni.trim() ? 'visible' : 'hidden'; };
       inp.onkeydown = ev => { if (ev.key === 'Enter') uloz(); };
       inp.onchange = uloz;
-      tl.onmousedown = ev => ev.preventDefault();   // klepnutí na Uložit nespustí nejdřív „klepnutí jinam“
-      tl.onclick = uloz;
     });
     s.querySelectorAll('[data-znovu]').forEach(b => b.onclick = async ev => {
       const x = o.osoby[b.dataset.znovu];
