@@ -136,6 +136,15 @@ function vynulujData_(vcetneOrganizaci) {
 }
 
 /**
+ * JEDNORÁZOVĚ z Apps Scriptu (vybrat funkci rozhoditUkazku → Spustit):
+ * rozdělí doklady náhodně mezi aktivní organizace s IČO a jejich osoby, pro předvedení.
+ */
+function rozhoditUkazku() {
+  const pocet = rozhoditDokladyUkazka_(listOdesilatelu_());
+  Logger.log('Hotovo. Rozděleno dokladů: ' + pocet + '. V aplikaci Doklady účetní dejte ↻ Obnovit.');
+}
+
+/**
  * Ukázka: rozdělí existující doklady náhodně mezi organizace (s IČO, aktivní) a jejich osoby.
  * Soubory na Disku zůstávají, kde jsou; mění se jen list Doklady (Odesílatel, Odeslal(a)).
  * Upozornění na jiného odběratele se u přeřazených dokladů smažou (doklad byl původně jiné organizace).
@@ -327,10 +336,6 @@ function apiSprava_(p) {
       if (!(mb >= 1 && mb <= 200)) throw new Error('Zadejte číslo 1–200.');
       props.setProperty('MAX_MB', String(mb));
       return prehled_(sh);
-    }
-    case 'sprava_ukazka_rozhodit': {
-      const pocet = rozhoditDokladyUkazka_(sh);
-      return Object.assign(prehled_(sh), { hlaska: 'Rozděleno dokladů: ' + pocet });
     }
     case 'sprava_vynulovat': {
       if (String(p.potvrzeni || '').trim().toUpperCase() !== 'VYNULOVAT') throw new Error('Pro potvrzení napište do políčka slovo VYNULOVAT.');
