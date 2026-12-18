@@ -633,7 +633,7 @@ function vykresliOdesilatele() {
     const zk = data.zkratky || { o: {}, p: {} };
     const zkPole = (typ, klic, hodnota) => '<input type="text" data-zk="' + typ + '" data-klic="' + esc(klic) + '" value="' + esc(hodnota || '') + '" maxlength="15" placeholder="zkratka" title="Zkratka, která se ukáže u dokladů" style="width:90px;padding:4px 6px;border:1px solid #d0d7de;border-radius:6px;font:inherit;font-size:.82rem">';
     const zkPopis = (typ, klic, hodnota) => data.zkratky ? '<label style="display:inline-flex;gap:5px;align-items:center;font-size:.78rem;color:#666">zkratka ' + zkPole(typ, klic, hodnota) +
-      (ulozeneZk.has(typ + klic) ? '<span data-zkstav style="color:#1a7f37;font-weight:600">✓ uloženo</span>' : '<span data-zkstav style="visibility:hidden">Enter = uložit</span>') + '</label>' : '';
+      (ulozeneZk.has(typ + klic) ? '<span data-zkstav style="color:#1a7f37;font-weight:600">✓ uloženo</span>' : '<span data-zkstav></span>') + '</label>' : '';
     const pole = 'flex:2;min-width:160px;padding:6px 8px;border:1px solid #d0d7de;border-radius:7px;font:inherit';
     s.innerHTML =
       // Účetní jednotka: název, pod ním její zkratka
@@ -665,7 +665,7 @@ function vykresliOdesilatele() {
       if (await volej('ucetni_osoba_pridat', { k: o.k, jmeno, email }, ev.target)) toast('Přidáno. Odkaz s návodem odešel na ' + email);
       else { rozepsano[o.k] = { jmeno, email }; vykresliOdesilatele(); $('zprava').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
     };
-    // Zkratka: při psaní nápověda „Enter = uložit“, po uložení zelené ✓ (uloží i klepnutí jinam)
+    // Zkratka se uloží sama po odchodu z políčka (nebo Enter), pak na chvíli zelené ✓ uloženo
     s.querySelectorAll('[data-zk]').forEach(inp => {
       const st = inp.parentElement.querySelector('[data-zkstav]');
       const puvodni = inp.value;
@@ -677,10 +677,10 @@ function vykresliOdesilatele() {
         if (await volej('ucetni_zkratka', typ === 'o' ? { typ, k: klic, zkratka: inp.value } : { typ, jmeno: klic, zkratka: inp.value })) {
           ulozeneZk.add(typ + klic); vykresliOdesilatele();
           setTimeout(() => { ulozeneZk.delete(typ + klic); vykresliOdesilatele(); }, 4000);
-        } else st.textContent = 'Enter = uložit';
+        } else st.textContent = '';
         uklada = false;
       };
-      inp.oninput = () => { st.textContent = 'Enter = uložit'; st.style.color = ''; st.style.fontWeight = ''; st.style.visibility = inp.value.trim() !== puvodni.trim() ? 'visible' : 'hidden'; };
+      inp.oninput = () => { st.textContent = ''; };
       inp.onkeydown = ev => { if (ev.key === 'Enter') uloz(); };
       inp.onchange = uloz;
     });
