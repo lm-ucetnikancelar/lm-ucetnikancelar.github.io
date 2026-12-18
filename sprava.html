@@ -32,6 +32,12 @@
   .org.otevrena .org-meta, .org.otevrena .org-sipka { color: #d9dee6; }
   #seznam.zamereno .org:not(.otevrena) { opacity: .35; filter: blur(1px) grayscale(1); }
   #seznam.zamereno .org:not(.otevrena):hover { opacity: .8; filter: none; }
+  .karta { position: relative; }
+  .ozubene { position: absolute; top: 14px; left: 14px; display: flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid #c9d1da; border-radius: 9px;
+    background: #fff; color: var(--modra); font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer; }
+  .ozubene:hover { border-color: var(--modra); }
+  .ozubene.aktivni { background: var(--modra); color: #fff; border-color: var(--modra); }
+  .ozubene span { font-size: 1.1rem; line-height: 1; }
 </style>
 </head>
 <body>
@@ -51,11 +57,11 @@
 
   <!-- Správa -->
   <div id="sprava" hidden>
+    <button class="ozubene" id="ozubene" title="Nastavení"><span>⚙️</span> Nastavení</button>
     <h1>Správa dokladů</h1>
     <div class="zalozky">
       <button data-zalozka="odesilatele" class="aktivni">Organizace</button>
       <button data-zalozka="doklady">Doklady</button>
-      <button data-zalozka="nastaveni">Nastavení</button>
     </div>
 
     <div id="z-odesilatele">
@@ -157,11 +163,15 @@ if (!p.s || !p.a) {
   try { data = JSON.parse(localStorage.getItem('lenka-sprava-data')); } catch (e) { data = null; }
   if (data) vykresli();
   volej('sprava_prehled');
-  document.querySelectorAll('[data-zalozka]').forEach(b => b.onclick = () => {
-    document.querySelectorAll('[data-zalozka]').forEach(x => x.classList.toggle('aktivni', x === b));
-    ['odesilatele', 'doklady', 'nastaveni'].forEach(z => { $('z-' + z).hidden = z !== b.dataset.zalozka; });
-    if (b.dataset.zalozka === 'doklady') volej('sprava_prehled');
-  });
+  const prepni = z => {
+    document.querySelectorAll('[data-zalozka]').forEach(x => x.classList.toggle('aktivni', x.dataset.zalozka === z));
+    $('ozubene').classList.toggle('aktivni', z === 'nastaveni');
+    ['odesilatele', 'doklady', 'nastaveni'].forEach(x => { $('z-' + x).hidden = x !== z; });
+    if (z === 'doklady') volej('sprava_prehled');
+  };
+  document.querySelectorAll('[data-zalozka]').forEach(b => b.onclick = () => prepni(b.dataset.zalozka));
+  // Ozubené kolo: Nastavení; druhé klepnutí vrátí na Organizace
+  $('ozubene').onclick = () => prepni($('z-nastaveni').hidden ? 'nastaveni' : 'odesilatele');
   $('pridat').onclick = async ev => {
     let jmeno = $('noveJmeno').value.trim();
     const ico = $('noveIco').value.replace(/\D/g, '');

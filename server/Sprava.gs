@@ -443,7 +443,7 @@ function organizaceProUcetni_(sh) {
   return sh.getRange(2, 1, sh.getLastRow() - 1, OD_HLAVICKA.length).getValues()
     .filter(r => String(r[OD.JMENO - 1]).trim() && r[OD.KOD - 1])
     .map(r => ({ k: r[OD.KOD - 1], jmeno: String(r[OD.JMENO - 1]).trim(), aktivni: r[OD.AKTIVNI - 1] === true,
-      osoby: nactiOsobyZTextu_(r[OD.OSOBY - 1]) }))
+      ico: String(r[OD.ORG_ICO - 1] || ''), nazev: String(r[OD.ORG_NAZEV - 1] || ''), osoby: nactiOsobyZTextu_(r[OD.OSOBY - 1]) }))
     .sort((a, b) => a.jmeno.localeCompare(b.jmeno, 'cs'));
 }
 
@@ -458,28 +458,31 @@ function posliOdkazOsobe_(sh, r, jmeno, email) {
   const li = t => '<li style="margin:4px 0">' + t + '</li>';
   const html = '<div style="font-family:Arial,sans-serif;color:#13253d;font-size:15px;line-height:1.5;max-width:600px">' +
     '<p>Dobrý den,</p>' +
-    '<p>účetní Vás přidala jako odesílatele dokladů za <b>' + e(org) + '</b>. Účtenky a faktury jí budete posílat z telefonu: vyfotíte a odešlete.</p>' +
-    '<p style="margin:22px 0"><a href="' + e(odkaz) + '" style="background:#ba9344;color:#fff;text-decoration:none;padding:14px 22px;border-radius:10px;font-weight:bold;display:inline-block">📷 Otevřít aplikaci Doklady LM</a></p>' +
+    '<p>Externí účetní Vás přidala jako odesílatele dokladů za <b>' + e(org) + '</b>. Účtenky, faktury a smlouvy jí budete posílat z telefonu: vyfotíte a odešlete.</p>' +
+    '<p style="margin:22px 0"><a href="' + e(odkaz) + '" style="background:#ba9344;color:#fff;text-decoration:none;padding:14px 22px;border-radius:10px;font-weight:bold;display:inline-block">📲 Otevřít a nainstalovat aplikaci Doklady LM</a></p>' +
     '<h3 style="margin:20px 0 6px">Poprvé (jen jednou)</h3><ol style="padding-left:20px;margin:0">' +
       li('Otevřete tento e-mail <b>v telefonu</b> a klepněte na tlačítko výše.') +
       li('Kdyby se stránka otevřela uvnitř jiné aplikace (Gmail, Seznam…), stránka sama poradí, jak ji otevřít v <b>Chrome</b> (Android) nebo <b>Safari</b> (iPhone).') +
       li('Na stránce rozklikněte <b>📲 Přidat na plochu telefonu</b> a postupujte podle návodu. Potom aplikaci otevírejte z ikony <b>LM</b> na ploše.') +
       li('Vaše jméno <b>' + e(jmeno) + '</b> je už vyplněné.') + '</ol>' +
-    '<h3 style="margin:20px 0 6px">Jak poslat doklad</h3><ol style="padding-left:20px;margin:0">' +
-      li('Klepněte na <b>📷 Vyfotit nový doklad</b>, nebo <b>🖼️ Vybrat z galerie nebo PDF</b>.') +
-      li('Celý doklad → <b>✅ Odeslat doklad (je kompletní)</b>. Další list téže faktury nebo dlouhé účtenky → <b>📷 Pokračovat další stránkou TOHOTO dokladu</b>.') +
-      li('Každý doklad posílejte zvlášť. Aplikaci nezavírejte, dokud svítí „Nezavírejte aplikaci“. Hotovo je při zeleném <b>„Vše odesláno a ověřeno“</b>.') +
-      li('Bez signálu nevadí: doklady zůstanou v telefonu a odešlou se samy později.') + '</ol>' +
     '<h3 style="margin:20px 0 6px">Aby šel doklad přečíst</h3><ul style="padding-left:20px;margin:0">' +
       li('Celý doklad v záběru, všechny 4 rohy, rovně shora, dobré světlo bez stínu a odlesku.') +
-      li('Fakturu v PDF pošlete přímo jako PDF, ne jako fotku obrazovky.') +
+      li('Fakturu v PDF můžete poslat přímo jako PDF, ne jako fotku obrazovky.') +
       li('Originál si nechte, dokud účetní nepotvrdí, že je vše v pořádku.') + '</ul>' +
-    '<p style="margin-top:22px">Odkaz je určený Vám, dál ho prosím neposílejte. Kolega nebo kolegyně dostane vlastní od účetní.</p>' +
+    '<h3 style="margin:20px 0 6px">Jak poslat doklad</h3><ol style="padding-left:20px;margin:0">' +
+      li('Klepněte na <b>📷 Vyfotit nový doklad</b>, nebo <b>🖼️ Vybrat z galerie nebo PDF</b>.') +
+      li('Další list téže faktury, doklad z terminálu při placení kartou nebo další část dlouhé účtenky → <b>📷 Další stránka TOHOTO dokladu</b>.') +
+      li('Doklad je celý → <b>✅ Odeslat a vyfotit další doklad</b>, nebo <b>🏁 Odeslat a ukončit</b>. Každý doklad posílejte zvlášť.') +
+      li('Aplikaci nezavírejte, dokud svítí „Nezavírejte aplikaci“. Hotovo je, když se objeví zelené <b>✅ Vše odesláno</b>.') +
+      li('Bez signálu nevadí: doklady zůstanou v telefonu a odešlou se samy, až aplikaci znovu otevřete.') + '</ol>' +
+    '<h3 style="margin:20px 0 6px">Mobilní data</h3><p style="margin:0">Jedna fotka dokladu má zhruba 2–5 MB. Máte-li malý datový limit, posílejte doklady na Wi-Fi. ' +
+      'Na telefonu s Androidem můžete dole v aplikaci zapnout <b>📶 Odesílat jen přes Wi-Fi</b>: doklady pak počkají a odešlou se, až budete na Wi-Fi a aplikaci otevřete.</p>' +
+    '<p style="margin-top:22px">Odkaz je určený výhradně pro Vaši osobu, dál ho prosím neposílejte. Kolega nebo kolegyně dostane vlastní od účetní.</p>' +
     '<p style="color:#666;font-size:12px;margin-top:26px">Zpráva je odeslána automaticky z aplikace Doklady LM. S dotazy se obraťte na účetní.</p></div>';
-  const text = 'Dobrý den,\n\núčetní Vás přidala jako odesílatele dokladů za ' + org + '.\n\nOtevřete v telefonu tento odkaz: ' + odkaz +
+  const text = 'Dobrý den,\n\nExterní účetní Vás přidala jako odesílatele dokladů za ' + org + '.\n\nOtevřete v telefonu tento odkaz: ' + odkaz +
     '\n\nNa stránce rozklikněte „Přidat na plochu telefonu“ a postupujte podle návodu. Vaše jméno ' + jmeno + ' je už vyplněné.' +
-    '\nDoklad: Vyfotit nový doklad → Odeslat doklad (je kompletní). Každý doklad zvlášť.\n\nS dotazy se obraťte na účetní.';
-  MailApp.sendEmail({ to: email, subject: 'Posílání dokladů účetní – ' + org, body: text, htmlBody: html, name: 'LM účetní kancelář' });
+    '\nDoklad: Vyfotit nový doklad → Odeslat a ukončit. Každý doklad zvlášť. Fotka má 2–5 MB, s malým datovým limitem posílejte na Wi-Fi.\n\nS dotazy se obraťte na účetní.';
+  MailApp.sendEmail({ to: email, subject: 'Posílání dokladů externí účetní – ' + org, body: text, htmlBody: html, name: 'LM účetní kancelář' });
   try { pripravListOznameni_(sh.getParent()).appendRow([new Date(), org, email, 'Odkaz pro odesílání: ' + jmeno, '', '']); } catch (x) { /* záznam není nutný */ }
 }
 

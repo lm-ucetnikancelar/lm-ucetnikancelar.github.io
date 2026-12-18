@@ -38,7 +38,14 @@
     .dok .info-ok { font-size: .78rem; color: #1a5e2b; background: #e6f4e8; border-radius: 7px; padding: 3px 8px; white-space: nowrap; border: 0; font-family: inherit; }
     .dok .info-zauc { font-size: .78rem; color: #13253d; background: #eef1f5; border-radius: 7px; padding: 3px 8px; white-space: nowrap; }
     .dok .uprava { grid-column: 1 / -1; cursor: default; }
-    .filtry { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
+    .jednotka { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--modra); color: #fff; border-radius: 10px; padding: 10px 14px; margin: 4px 0 12px; }
+    .jednotka label { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: #d9dee6; }
+    .jednotka select { font: inherit; font-size: 1.15rem; font-weight: 700; padding: 7px 10px; border-radius: 8px; border: 0; background: #fff; color: var(--modra); min-width: 260px; max-width: 100%; cursor: pointer; }
+    .jednotka .info { font-size: .85rem; color: #d9dee6; flex: 1; min-width: 200px; }
+    .prepinace { display: inline-flex; gap: 0; margin: 0 0 10px; border: 1px solid #c9d1da; border-radius: 8px; overflow: hidden; }
+    .prepinace button { font: inherit; font-size: .88rem; padding: 6px 14px; border: 0; background: #fff; color: var(--modra); cursor: pointer; }
+    .prepinace button.aktivni { background: var(--modra); color: #fff; }
+    .filtry { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
     .filtry select, .filtry input, .uprava select, .uprava input { width: 100%; padding: 9px; border: 1px solid #d0d7de; border-radius: 8px; font: inherit; background: #fff; }
     @media (max-width: 700px) { .filtry { grid-template-columns: 1fr 1fr; } }
     .den { margin: 16px 0 4px; font-weight: 700; color: var(--seda); font-size: .9rem; border-bottom: 2px solid #e3d3ad; padding-bottom: 3px; }
@@ -98,6 +105,11 @@
         <button class="tlacitko hlavni male" id="obnovit">↻ Obnovit</button>
       </div>
     </div>
+    <div class="jednotka">
+      <label for="kdo">Účetní jednotka</label>
+      <select id="kdo"><option value="">Všechny účetní jednotky</option></select>
+      <span class="info" id="jednotkaInfo"></span>
+    </div>
     <div id="zprava"></div>
     <div class="zalozky">
       <button data-zalozka="hotovost" class="aktivni">Hotovostní doklady</button>
@@ -105,8 +117,8 @@
       <button data-zalozka="faktury">Faktury <span id="pocetKontrola"></span></button>
       <button data-zalozka="zauctovane">Zaúčtované doklady</button>
       <button data-zalozka="duplicity" id="zalDuplicity" hidden>Duplicity <span id="pocetDuplicit"></span></button>
-      <button data-zalozka="mesice">Měsíce</button>
-      <button data-zalozka="oznameni">Oznámení</button>
+      <button data-zalozka="mesice">Souhrny</button>
+      <button data-zalozka="oznameni">Odeslané e-maily</button>
       <button data-zalozka="odesilatele">Odesílatelé</button>
     </div>
 
@@ -119,7 +131,6 @@
           <option value="mesic" selected>Tento měsíc</option>
           <option value="minuly">Minulý měsíc</option>
         </select>
-        <select id="kdo"><option value="">Všichni odesílatelé</option></select>
         <select id="druh">
           <option value="">Všechny druhy</option>
           <option value="hotovost">Hotovost</option>
@@ -151,11 +162,13 @@
     </div>
 
     <div id="z-mesice" hidden>
-      <p class="rada" style="margin-top:0">Podle data dokladu, částky vč. DPH, jen v Kč.</p>
+      <div class="prepinace" id="obdobiSouhrnu"><button data-po="mesic" class="aktivni">Po měsících</button><button data-po="rok">Po letech</button></div>
+      <p class="rada" style="margin-top:0">Součty podle data dokladu, částky vč. DPH, jen v Kč. Vyřazené duplicity se nepočítají.</p>
       <div id="mesice"></div>
     </div>
 
     <div id="z-oznameni" hidden>
+      <p class="rada" style="margin-top:0">E-maily, které aplikace poslala odesílatelům: schválené doklady k proplacení, vrácené doklady a odkazy pro nové odesílatele.</p>
       <div id="oznameni"></div>
     </div>
 
@@ -200,7 +213,11 @@ if (!p.s || !p.u) {
   window.addEventListener('error', e => zprava('chyba', 'Chyba zobrazení: ' + e.message));
   volej('ucetni_prehled');
   $('obnovit').onclick = () => volej('ucetni_prehled', {}, $('obnovit'));
-  ['obdobi', 'kdo', 'druh', 'hledat'].forEach(id => $(id).addEventListener('input', vykresli));
+  ['obdobi', 'druh', 'hledat'].forEach(id => $(id).addEventListener('input', vykresli));
+  $('kdo').addEventListener('input', () => { $('kdo').dataset.vybrano = $('kdo').value; try { localStorage.setItem('lenka-ucetni-jednotka', $('kdo').value); } catch (e) { /* nevadí */ } vykresli(); });
+  document.querySelectorAll('[data-po]').forEach(b => b.onclick = () => {
+    document.querySelectorAll('[data-po]').forEach(x => x.classList.toggle('aktivni', x === b)); poSouhrnu = b.dataset.po; vykresliMesice();
+  });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) volej('ucetni_prehled'); });
   document.querySelectorAll('[data-zalozka]').forEach(b => b.onclick = () => {
     document.querySelectorAll('[data-zalozka]').forEach(x => x.classList.toggle('aktivni', x === b));
@@ -313,9 +330,7 @@ function filtruj() {
 function vykresli() {
   if (!data) return;
   if (data.slozka) { $('slozka').href = data.slozka.url; $('slozka').hidden = false; }
-  const vybrany = $('kdo').value;
-  const jmena = [...new Set(data.doklady.map(d => d.kdo))].sort((a, b) => a.localeCompare(b, 'cs'));
-  $('kdo').innerHTML = '<option value="">Všichni odesílatelé</option>' + jmena.map(j => '<option' + (j === vybrany ? ' selected' : '') + '>' + esc(j) + '</option>').join('');
+  vykresliJednotku();
 
   vyber = filtruj();
   const celkem = vyber.reduce((s, d) => s + czk(d), 0);
@@ -501,22 +516,56 @@ function oznacVybrany() {
 }
 function zavriNahled() { const n = $('nahled'); if (n) n.remove(); }
 
+let poSouhrnu = 'mesic';
+/** Přepínač účetní jednotky nahoře: platí pro všechny záložky. */
+function vykresliJednotku() {
+  const sel = $('kdo');
+  if (sel.dataset.vybrano === undefined) { try { sel.dataset.vybrano = localStorage.getItem('lenka-ucetni-jednotka') || ''; } catch (e) { sel.dataset.vybrano = ''; } }
+  const vybrany = sel.dataset.vybrano;
+  const org = data.organizace || [];
+  const jmena = [...new Set(org.map(o => o.jmeno).concat(data.doklady.map(d => d.kdo)))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'cs'));
+  const platny = jmena.indexOf(vybrany) >= 0 ? vybrany : '';
+  sel.innerHTML = '<option value="">Všechny účetní jednotky</option>' + jmena.map(j => '<option' + (j === platny ? ' selected' : '') + '>' + esc(j) + '</option>').join('');
+  const o = org.find(x => x.jmeno === platny);
+  $('jednotkaInfo').textContent = !platny ? 'Zobrazuje se vše dohromady. Vyberte jednotku, na které pracujete.'
+    : o && o.ico ? (o.nazev && o.nazev !== o.jmeno ? o.nazev + ' · ' : '') + 'IČO ' + o.ico : '';
+}
+const jednotka = () => $('kdo').value;
+
 function vykresliMesice() {
-  const m = data.mesice;
-  if (!m) { $('mesice').innerHTML = ''; return; }
-  const nm = s => { const [r, mm] = s.split('-'); return Number(mm) + '/' + r; };
-  $('mesice').innerHTML = (m.mesice.length ? '<table class="t"><tr><th>Měsíc</th><th class="n">Dokladů</th><th class="n">Hotovost</th><th class="n">Kartou</th><th class="n">Faktury</th><th class="n">Předpisy</th><th class="n">Jiné</th><th class="n">Celkem</th><th class="n">Ke schválení</th><th class="n">⚠️</th></tr>' +
-    m.mesice.map(x => '<tr><td>' + nm(x.mesic) + '</td><td class="n">' + x.pocet + '</td><td class="n">' + kc(x.hotovost) + '</td><td class="n">' + kc(x.karta || 0) + '</td><td class="n">' + kc(x.faktura) + '</td><td class="n">' + kc(x.predpis) +
+  // Souhrny se počítají tady z dokladů, aby šly filtrovat podle účetní jednotky a sčítat po letech
+  const kdo = jednotka(), po = poSouhrnu;
+  const per = {}, odes = {};
+  data.doklady.forEach(d => {
+    const z = d.z; if (!z || z.zpracovani === 'Duplicita' || (kdo && d.kdo !== kdo)) return;
+    const den = z.datum || d.den; if (!den) return;
+    const obd = po === 'rok' ? den.slice(0, 4) : den.slice(0, 7);
+    const c = czk(d), druh = DRUH[z.druh] ? z.druh : '';
+    const m = per[obd] = per[obd] || { obd, pocet: 0, hotovost: 0, karta: 0, faktura: 0, predpis: 0, jine: 0, celkem: 0, kKontrole: 0, problemu: 0 };
+    m.pocet++; m.celkem += c; if (druh) m[druh] += c;
+    if (druh && !naMiste(druh) && !z.kontrola && !z.vraceno && z.zpracovani === 'Hotovo') m.kKontrole++;
+    if (z.zavaznost >= 1) m.problemu++;
+    const k = obd + '|' + d.kdo;
+    const o = odes[k] = odes[k] || { obd, kdo: d.kdo, pocet: 0, celkem: 0, hotovost: 0, karta: 0, schvaleno: 0, oznameno: 0 };
+    o.pocet++; o.celkem += c;
+    if (naMiste(druh)) o[druh] += c; else if (z.kontrola) { o.schvaleno += c; if (z.oznameno) o.oznameno += c; }
+  });
+  const nm = s => s.length === 4 ? s : Number(s.slice(5)) + '/' + s.slice(0, 4);
+  const rady = Object.values(per).sort((a, b) => b.obd.localeCompare(a.obd));
+  const od = Object.values(odes).sort((a, b) => b.obd.localeCompare(a.obd) || a.kdo.localeCompare(b.kdo, 'cs'));
+  const sl = po === 'rok' ? 'Rok' : 'Měsíc';
+  $('mesice').innerHTML = (rady.length ? '<table class="t"><tr><th>' + sl + '</th><th class="n">Dokladů</th><th class="n">Hotovost</th><th class="n">Kartou</th><th class="n">Faktury</th><th class="n">Předpisy</th><th class="n">Jiné</th><th class="n">Celkem</th><th class="n">Ke schválení</th><th class="n">⚠️</th></tr>' +
+    rady.map(x => '<tr><td>' + nm(x.obd) + '</td><td class="n">' + x.pocet + '</td><td class="n">' + kc(x.hotovost) + '</td><td class="n">' + kc(x.karta) + '</td><td class="n">' + kc(x.faktura) + '</td><td class="n">' + kc(x.predpis) +
       '</td><td class="n">' + kc(x.jine) + '</td><td class="n"><b>' + kc(x.celkem) + '</b></td><td class="n">' + (x.kKontrole || '') + '</td><td class="n">' + (x.problemu || '') + '</td></tr>').join('') + '</table>'
-    : '<p class="rada">Zatím žádné zpracované doklady.</p>') +
-    (m.odesilatele.length ? '<h2>Podle odesílatelů</h2><table class="t"><tr><th>Měsíc</th><th>Odesílatel</th><th class="n">Dokladů</th><th class="n">Celkem</th><th class="n">Hotovost</th><th class="n">Kartou</th><th class="n">Schváleno</th><th class="n">Oznámeno</th></tr>' +
-      m.odesilatele.map(x => '<tr><td>' + nm(x.mesic) + '</td><td>' + esc(x.kdo) + '</td><td class="n">' + x.pocet + '</td><td class="n">' + kc(x.celkem) + '</td><td class="n">' + kc(x.hotovost) + '</td><td class="n">' + kc(x.karta || 0) +
-        '</td><td class="n">' + kc(x.zkontrolovano) + '</td><td class="n">' + kc(x.oznameno) + '</td></tr>').join('') + '</table>' : '');
+    : '<p class="rada">Zatím žádné zpracované doklady' + (kdo ? ' této účetní jednotky' : '') + '.</p>') +
+    (!kdo && od.length ? '<h2>Podle účetních jednotek</h2><table class="t"><tr><th>' + sl + '</th><th>Účetní jednotka</th><th class="n">Dokladů</th><th class="n">Celkem</th><th class="n">Hotovost</th><th class="n">Kartou</th><th class="n">Schváleno</th><th class="n">Oznámeno</th></tr>' +
+      od.map(x => '<tr><td>' + nm(x.obd) + '</td><td>' + esc(x.kdo) + '</td><td class="n">' + x.pocet + '</td><td class="n">' + kc(x.celkem) + '</td><td class="n">' + kc(x.hotovost) + '</td><td class="n">' + kc(x.karta) +
+        '</td><td class="n">' + kc(x.schvaleno) + '</td><td class="n">' + kc(x.oznameno) + '</td></tr>').join('') + '</table>' : '');
 }
 
 function vykresliOznameni() {
-  const o = data.oznameni || [];
-  $('oznameni').innerHTML = o.length ? '<table class="t"><tr><th>Odesláno</th><th>Odesílatel</th><th>E-mail</th><th>Doklady</th><th class="n">Částka</th></tr>' +
+  const o = (data.oznameni || []).filter(x => !jednotka() || x.kdo === jednotka());
+  $('oznameni').innerHTML = o.length ? '<table class="t"><tr><th>Odesláno</th><th>Účetní jednotka</th><th>E-mail</th><th>Obsah</th><th class="n">Částka</th></tr>' +
     o.map(x => '<tr><td>' + esc(x.cas) + '</td><td>' + esc(x.kdo) + '</td><td>' + esc(x.email) + '</td><td>' + esc(x.doklady) + '</td><td class="n">' + kc(x.castka) + '</td></tr>').join('') + '</table>'
     : '<p class="rada">Zatím nebyl odeslán žádný e-mail.</p>';
 }
@@ -525,7 +574,7 @@ const rozepsano = {};   // rozepsaný formulář (jméno, e-mail) přežije obno
 function vykresliOdesilatele() {
   const box = $('odesilatele');
   if (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;   // nepřepisovat při psaní
-  const org = data.organizace;
+  const org = data.organizace && data.organizace.filter(o => !jednotka() || o.jmeno === jednotka());
   if (!org) { box.innerHTML = '<p class="rada">Server běží na starší verzi – je potřeba do Apps Scriptu vložit nové soubory (správce).</p>'; return; }
   box.innerHTML = org.length ? '' : '<p class="rada">Zatím žádná organizace. Založí ji správce.</p>';
   org.forEach(o => {
