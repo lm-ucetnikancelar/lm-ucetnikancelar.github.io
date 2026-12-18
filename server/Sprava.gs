@@ -458,7 +458,7 @@ function posliOdkazOsobe_(sh, r, jmeno, email) {
   const li = t => '<li style="margin:4px 0">' + t + '</li>';
   const html = '<div style="font-family:Arial,sans-serif;color:#13253d;font-size:15px;line-height:1.5;max-width:600px">' +
     '<p>Dobrý den,</p>' +
-    '<p>účetní Vás přidala jako odesílatele dokladů za <b>' + e(org) + '</b>. Účtenky a faktury jí budete posílat z telefonu: vyfotíte a odešlete.</p>' +
+    '<p>externí účetní Vás přidala jako odesílatele dokladů za <b>' + e(org) + '</b>. Účtenky a faktury jí budete posílat z telefonu: vyfotíte a odešlete.</p>' +
     '<p style="margin:22px 0"><a href="' + e(odkaz) + '" style="background:#ba9344;color:#fff;text-decoration:none;padding:14px 22px;border-radius:10px;font-weight:bold;display:inline-block">📷 Otevřít aplikaci Doklady LM</a></p>' +
     '<h3 style="margin:20px 0 6px">Poprvé (jen jednou)</h3><ol style="padding-left:20px;margin:0">' +
       li('Otevřete tento e-mail <b>v telefonu</b> a klepněte na tlačítko výše.') +
@@ -476,10 +476,10 @@ function posliOdkazOsobe_(sh, r, jmeno, email) {
       li('Originál si nechte, dokud účetní nepotvrdí, že je vše v pořádku.') + '</ul>' +
     '<p style="margin-top:22px">Odkaz je určený Vám, dál ho prosím neposílejte. Kolega nebo kolegyně dostane vlastní od účetní.</p>' +
     '<p style="color:#666;font-size:12px;margin-top:26px">Zpráva je odeslána automaticky z aplikace Doklady LM. S dotazy se obraťte na účetní.</p></div>';
-  const text = 'Dobrý den,\n\núčetní Vás přidala jako odesílatele dokladů za ' + org + '.\n\nOtevřete v telefonu tento odkaz: ' + odkaz +
+  const text = 'Dobrý den,\n\nexterní účetní Vás přidala jako odesílatele dokladů za ' + org + '.\n\nOtevřete v telefonu tento odkaz: ' + odkaz +
     '\n\nNa stránce rozklikněte „Přidat na plochu telefonu“ a postupujte podle návodu. Vaše jméno ' + jmeno + ' je už vyplněné.' +
     '\nDoklad: Vyfotit nový doklad → Odeslat doklad (je kompletní). Každý doklad zvlášť.\n\nS dotazy se obraťte na účetní.';
-  MailApp.sendEmail({ to: email, subject: 'Posílání dokladů účetní – ' + org, body: text, htmlBody: html, name: 'LM účetní kancelář' });
+  MailApp.sendEmail({ to: email, subject: 'Posílání dokladů externí účetní – ' + org, body: text, htmlBody: html, name: 'LM účetní kancelář' });
   try { pripravListOznameni_(sh.getParent()).appendRow([new Date(), org, email, 'Odkaz pro odesílání: ' + jmeno, '', '']); } catch (x) { /* záznam není nutný */ }
 }
 
