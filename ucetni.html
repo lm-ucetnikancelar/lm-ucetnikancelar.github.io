@@ -631,7 +631,8 @@ function vykresliOdesilatele() {
     const r = rozepsano[o.k] || {};
     const zk = data.zkratky || { o: {}, p: {} };
     const zkPole = (typ, klic, hodnota) => '<input type="text" data-zk="' + typ + '" data-klic="' + esc(klic) + '" value="' + esc(hodnota || '') + '" maxlength="15" placeholder="zkratka" title="Zkratka, která se ukáže u dokladů" style="width:90px;padding:4px 6px;border:1px solid #d0d7de;border-radius:6px;font:inherit;font-size:.82rem">';
-    const zkPopis = (typ, klic, hodnota) => data.zkratky ? '<label style="display:inline-flex;gap:5px;align-items:center;font-size:.78rem;color:#666">zkratka ' + zkPole(typ, klic, hodnota) + '</label>' : '';
+    const zkPopis = (typ, klic, hodnota) => data.zkratky ? '<label style="display:inline-flex;gap:5px;align-items:center;font-size:.78rem;color:#666">zkratka ' + zkPole(typ, klic, hodnota) +
+      '<button type="button" data-zkulozit class="tlacitko zlate male" style="margin:0;padding:3px 9px;font-size:.78rem;visibility:hidden">Uložit</button></label>' : '';
     const pole = 'flex:2;min-width:160px;padding:6px 8px;border:1px solid #d0d7de;border-radius:7px;font:inherit';
     s.innerHTML =
       // Účetní jednotka: název, pod ním její zkratka
@@ -663,10 +664,23 @@ function vykresliOdesilatele() {
       if (await volej('ucetni_osoba_pridat', { k: o.k, jmeno, email }, ev.target)) toast('Přidáno. Odkaz s návodem odešel na ' + email);
       else { rozepsano[o.k] = { jmeno, email }; vykresliOdesilatele(); $('zprava').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
     };
-    s.querySelectorAll('[data-zk]').forEach(inp => inp.onchange = async () => {
-      const typ = inp.dataset.zk, klic = inp.dataset.klic;
-      inp.blur();
-      if (await volej('ucetni_zkratka', typ === 'o' ? { typ, k: klic, zkratka: inp.value } : { typ, jmeno: klic, zkratka: inp.value })) toast(inp.value.trim() ? 'Zkratka uložena' : 'Zkratka smazána');
+    // Zkratka: po změně se ukáže tlačítko Uložit (uloží i Enter nebo klepnutí jinam)
+    s.querySelectorAll('[data-zk]').forEach(inp => {
+      const tl = inp.parentElement.querySelector('[data-zkulozit]');
+      const puvodni = inp.value;
+      let uklada = false;
+      const uloz = async () => {
+        if (uklada || inp.value.trim() === puvodni.trim()) return;
+        uklada = true; tl.textContent = 'Ukládám…'; inp.blur();
+        const typ = inp.dataset.zk, klic = inp.dataset.klic;
+        if (await volej('ucetni_zkratka', typ === 'o' ? { typ, k: klic, zkratka: inp.value } : { typ, jmeno: klic, zkratka: inp.value }, tl)) toast(inp.value.trim() ? 'Zkratka uložena ✓' : 'Zkratka smazána');
+        uklada = false;
+      };
+      inp.oninput = () => { tl.style.visibility = inp.value.trim() !== puvodni.trim() ? 'visible' : 'hidden'; };
+      inp.onkeydown = ev => { if (ev.key === 'Enter') uloz(); };
+      inp.onchange = uloz;
+      tl.onmousedown = ev => ev.preventDefault();   // klepnutí na Uložit nespustí nejdřív „klepnutí jinam“
+      tl.onclick = uloz;
     });
     s.querySelectorAll('[data-znovu]').forEach(b => b.onclick = async ev => {
       const x = o.osoby[b.dataset.znovu];
