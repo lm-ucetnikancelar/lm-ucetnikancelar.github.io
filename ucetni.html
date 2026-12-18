@@ -30,7 +30,7 @@
     .dok { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; cursor: pointer; }
     .dok .prava { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
     .dok .prava .kc { font-size: 1.02rem; }
-    .dok .jemne { font: inherit; font-size: .8rem; padding: 4px 10px; border-radius: 7px; cursor: pointer; background: #fff; color: #13253d; border: 1px solid #c9d1da; white-space: nowrap; }
+    .dok .jemne { font: inherit; font-size: .78rem; padding: 4px 10px; border-radius: 7px; cursor: pointer; background: #fff; color: #13253d; border: 1px solid #c9d1da; white-space: nowrap; }
     .dok .jemne:hover { border-color: #13253d; }
     .dok .jemne.schvalit { color: #1a5e2b; border-color: #9fd0aa; }
     .dok .jemne.vratitHl { color: #b3261e; border-color: #e3b5b1; }
@@ -38,7 +38,23 @@
     .dok .info-ok { font-size: .78rem; color: #1a5e2b; background: #e6f4e8; border-radius: 7px; padding: 3px 8px; white-space: nowrap; border: 0; font-family: inherit; }
     .dok .info-zauc { font-size: .78rem; color: #13253d; background: #eef1f5; border-radius: 7px; padding: 3px 8px; white-space: nowrap; }
     .dok .uprava { grid-column: 1 / -1; cursor: default; }
-    .karta { position: relative; }
+    .karta { position: relative; padding: 14px 20px; }
+    .karta > .logo { width: 96px; margin-bottom: 6px; }
+    .horni h1 { font-size: 1.1rem; font-weight: 600; margin: 0; }
+    .horni .male { padding: 5px 10px; font-size: .82rem; margin: 0 0 0 4px; border-radius: 7px; }
+    .horni .tlacitko.hlavni.male { background: #fff; color: var(--modra); border: 1px solid #c9d1da; }
+    .horni .tlacitko.hlavni.male:hover { border-color: var(--modra); }
+    .zalozky { gap: 2px; margin: 8px 0 12px; border-bottom: 1px solid #e3e6ea; flex-wrap: wrap; }
+    .zalozky button { flex: 0 0 auto; padding: 7px 14px; font-size: .88rem; font-weight: 500; background: none; border-radius: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--seda); cursor: pointer; }
+    .zalozky button:hover { color: var(--modra); }
+    .zalozky button.aktivni { background: none; color: var(--modra); font-weight: 600; border-bottom-color: #ba9344; }
+    .levy, .levy select, .levy input { font-size: .9rem; }
+    .levy .tlacitko.male { padding: 6px 10px; font-size: .82rem; }
+    .filtry { margin: 6px 0 8px; gap: 6px; }
+    .filtry select, .filtry input { padding: 6px 8px !important; }
+    .dok .r1 .k { min-width: 120px; }
+    .dok .prava .akce { justify-content: flex-end; margin-top: 2px; }
+    .dok .prava { max-width: 330px; }
     .jednotka { position: absolute; top: 16px; left: 20px; display: flex; flex-direction: column; gap: 2px; max-width: calc(50% - 110px); }
     .jednotka label { font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; color: var(--seda); }
     .jednotka select { font: inherit; font-size: .9rem; font-weight: 600; padding: 5px 8px; border-radius: 7px; border: 1px solid #c9d1da; background: #fff; color: var(--modra); cursor: pointer; max-width: 100%; }
@@ -68,7 +84,7 @@
     .dok .up { font-size: .85rem; margin-top: 2px; color: #9a5a00; }
     .dok.z2 .up { color: #b3261e; font-weight: 600; }
     .dok .akce { margin-top: 4px; display: flex; gap: 6px; flex-wrap: wrap; }
-    .dok .akce a, .dok .akce button { font: inherit; font-size: .82rem; padding: 5px 10px; border-radius: 7px; border: 0; background: var(--svetla); color: var(--modra); text-decoration: none; cursor: pointer; }
+    .dok .akce a, .dok .akce button { font: inherit; font-size: .76rem; padding: 4px 9px; border-radius: 7px; border: 0; background: var(--svetla); color: var(--modra); text-decoration: none; cursor: pointer; }
     .dok .akce .zk { background: #1f7a3a; color: #fff; }
     .dok .akce .zk.hotovo { background: #dcefdc; color: #1a5e2b; }
     .stitek { font-size: .72rem; font-weight: 700; padding: 2px 7px; border-radius: 10px; background: var(--svetla); white-space: nowrap; }
@@ -391,7 +407,7 @@ function radekDokladu(d, bezCasu) {
   // Pravý sloupec: částka a pod ní stav / další krok
   let prava = '<span class="kc">' + (zpracovano ? (z.mena && z.mena !== 'CZK' && typeof z.castka === 'number' ? z.castka + ' ' + esc(z.mena) : kc(z.castka)) : '') + '</span>';
   if (faktura && z.kontrola) prava += '<button class="info-ok" data-a="zrusit" title="' + (z.oznameno ? 'Už oznámeno odesílateli' : 'Klepnutím zrušíte schválení') + '"' + (z.oznameno ? ' disabled' : '') + '>✓ Schváleno k proplacení ' + dt(z.kontrolaDne) + (z.oznameno ? ' · oznámeno' : '') + '</button>';
-  if (vadny) prava += '<button class="jemne vratitHl" data-a="vratit">↩ Vrátit odesílateli</button><span class="pozn-vada">nebo nejdřív Opravit údaje</span>';
+  if (vadny) prava += '<button class="jemne" data-a="upravit">✎ Opravit údaje</button><button class="jemne vratitHl" data-a="vratit">↩ Vrátit odesílateli</button>';
   if (aktivni && !vadny && faktura && !z.kontrola) prava += '<button class="jemne schvalit" data-a="zkontrolovat">Schválit k proplacení</button>';
   if (aktivni && !vadny && (!faktura || z.kontrola)) prava += '<button class="jemne" data-a="zauctovat">Zaúčtovat?</button>';
   if (zauctovano) prava += '<span class="info-zauc">📗 Zaúčtováno ' + dt(z.zauctovano) + '</span>';
@@ -404,15 +420,16 @@ function radekDokladu(d, bezCasu) {
     (d.pozn ? '<div class="r2">💬 ' + esc(d.pozn) + '</div>' : '') +
     (z && z.upozorneni && !zauctovano ? (z.zavaznost ? '<div class="up">⚠️ ' : '<div class="r2">ℹ️ ') + esc(z.upozorneni) + '</div>' : '') +
     (z && z.poznUcetni ? '<div class="r2">📝 ' + esc(z.poznUcetni) + '</div>' : '') +
+    '</div><div class="prava">' + prava +
     '<div class="akce"><button data-a="nahled">👁 Zobrazit</button>' +
     (duplicita && puvodni(d) ? '<button data-a="puvodni">👁 Původní doklad ' + esc(puvodni(d).doklad) + '</button>' : '') +
     (mozna && puvodni(d) ? '<button data-a="puvodni">👁 Porovnat s ' + esc(puvodni(d).doklad) + '</button>' : '') +
     (mozna ? '<button class="vratit" data-a="jeduplicita">Je duplicita – vyřadit</button><button data-a="neniduplicita">Není duplicita</button>' : '') +
     (duplicita ? '<button data-a="neniduplicita">Není duplicita</button><button class="vratit" data-a="smazat">🗑 Smazat trvale</button>' : '') +
-    (zpracovano && !duplicita ? '<button data-a="upravit">' + (zauctovano ? '✎ Upravit' : 'Opravit údaje') + '</button>' : '') +
+    (zpracovano && !duplicita && !vadny ? '<button data-a="upravit">✎ ' + (zauctovano ? 'Upravit' : 'Opravit údaje') + '</button>' : '') +
     (zauctovano ? '<button data-a="nezauctovat">↶ Vrátit mezi nezaúčtované</button>' : '') +
-    (d.stav === 'Hotovo' && !duplicita && !zauctovano && !vadny && !(z && z.vraceno) ? '<button class="vratit" data-a="vratit">↩ Vrátit odesílateli</button>' : '') +
-    '</div></div><div class="prava">' + prava + '</div>';
+    (d.stav === 'Hotovo' && !duplicita && !zauctovano && !vadny && !(z && z.vraceno) ? '<button class="vratit" data-a="vratit" title="Vrátit odesílateli s důvodem (pošle se e-mail)">↩ Vrátit</button>' : '') +
+    '</div></div>';
 
   const na = (a, fn) => { const x = el.querySelector('[data-a=' + a + ']'); if (x) x.onclick = ev => { ev.stopPropagation(); fn(ev); }; return x; };
   el.onclick = e => { if (!e.target.closest('button, a, input, select, .uprava')) nahled(d, false); };
