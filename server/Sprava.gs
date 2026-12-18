@@ -467,7 +467,7 @@ function posliOdkazOsobe_(sh, r, jmeno, email) {
       li('Vaše jméno <b>' + e(jmeno) + '</b> je už vyplněné.') + '</ol>' +
     '<h3 style="margin:20px 0 6px">Jak poslat doklad</h3><ol style="padding-left:20px;margin:0">' +
       li('Klepněte na <b>📷 Vyfotit nový doklad</b>, nebo <b>🖼️ Vybrat z galerie nebo PDF</b>.') +
-      li('Celý doklad → <b>✅ Odeslat doklad (je kompletní)</b>. Další list téže faktury nebo dlouhé účtenky → <b>📷 Pokračovat další stránkou TOHOTO dokladu</b>.') +
+      li('Celý doklad → <b>✅ Odeslat doklad (je kompletní)</b>. Další list téže faktury, doklad z terminálu při placení kartou nebo další část dlouhé účtenky → <b>📷 Pokračovat další stránkou TOHOTO dokladu</b>.') +
       li('Každý doklad posílejte zvlášť. Aplikaci nezavírejte, dokud svítí „Nezavírejte aplikaci“. Hotovo je při zeleném <b>„Vše odesláno a ověřeno“</b>.') +
       li('Bez signálu nevadí: doklady zůstanou v telefonu a odešlou se samy později.') + '</ol>' +
     '<h3 style="margin:20px 0 6px">Aby šel doklad přečíst</h3><ul style="padding-left:20px;margin:0">' +
