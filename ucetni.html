@@ -63,10 +63,10 @@
     .jednotka select { font: inherit; font-size: .9rem; font-weight: 600; padding: 5px 8px; border-radius: 7px; border: 1px solid #c9d1da; background: #fff; color: var(--modra); cursor: pointer; max-width: 100%; }
     .jednotka select.vybrana { border-color: #ba9344; box-shadow: 0 0 0 2px #f1e4c6; }
     .jednotka .info { font-size: .72rem; color: var(--seda); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .odesBtn { font: inherit; font-size: .85rem; font-weight: 600; padding: 5px 10px; border-radius: 7px; border: 1px solid #c9d1da; background: #fff; color: var(--modra); cursor: pointer; white-space: nowrap; }
+    .odesBtn { position: absolute; top: 16px; right: 20px; display: flex; align-items: center; gap: 6px; font: inherit; font-size: .85rem; font-weight: 600; padding: 5px 10px; border-radius: 7px; border: 1px solid #c9d1da; background: #fff; color: var(--modra); cursor: pointer; white-space: nowrap; }
     .odesBtn:hover { border-color: var(--modra); }
     .odesBtn.aktivni { background: var(--modra); color: #fff; border-color: var(--modra); }
-    @media (max-width: 700px) { .jednotka { position: static; max-width: none; margin-bottom: 8px; } }
+    @media (max-width: 700px) { .jednotka { position: static; max-width: none; margin-bottom: 8px; } .odesBtn { top: 10px; right: 10px; } }
     .prepinace { display: inline-flex; gap: 0; margin: 0 0 10px; border: 1px solid #c9d1da; border-radius: 8px; overflow: hidden; }
     .prepinace button { font: inherit; font-size: .88rem; padding: 6px 14px; border: 0; background: #fff; color: var(--modra); cursor: pointer; }
     .prepinace button.aktivni { background: var(--modra); color: #fff; }
@@ -120,10 +120,10 @@
 <body>
 <div class="karta">
   <img class="logo" src="logo.png" alt="LM účetní kancelář">
+  <button type="button" class="odesBtn" id="odesBtn" title="Nastavení: odesílatelé a zkratky">⚙️ Nastavení</button>
   <div class="jednotka" id="jednotkaBox" hidden>
     <label for="kdo">Účetní jednotka</label>
-    <div style="display:flex;gap:6px;align-items:center"><select id="kdo"><option value="">Všechny</option></select>
-      <button type="button" class="odesBtn" id="odesBtn" title="Kdo smí posílat doklady">👥 Odesílatelé</button></div>
+    <select id="kdo"><option value="">Všechny</option></select>
     <span class="info" id="jednotkaInfo"></span>
   </div>
   <div id="bezOdkazu" hidden><h1>Chybí odkaz</h1><p>Otevřete odkaz, který vám poslal správce.</p></div>
@@ -197,6 +197,7 @@
     </div>
 
     <div id="z-odesilatele" hidden>
+      <h2 style="margin:4px 0 6px;font-size:1.05rem">⚙️ Nastavení – odesílatelé a zkratky</h2>
       <p class="rada" style="margin-top:0">Kdo smí posílat doklady. Napište jméno a e-mail a klepněte na <b>Přidat a poslat odkaz</b>: člověku hned přijde e-mail s odkazem a návodem. Novou školu nebo firmu založí správce.<br>
         Do políček <b>zkratka</b> si můžete napsat krátký název účetní jednotky nebo osoby (např. ZŠ Lib, LM). U dokladů se pak ukáže místo celého jména.</p>
       <div id="odesilatele"></div>
