@@ -38,10 +38,16 @@
     .dok .info-ok { font-size: .78rem; color: #1a5e2b; background: #e6f4e8; border-radius: 7px; padding: 3px 8px; white-space: nowrap; border: 0; font-family: inherit; }
     .dok .info-zauc { font-size: .78rem; color: #13253d; background: #eef1f5; border-radius: 7px; padding: 3px 8px; white-space: nowrap; }
     .dok .uprava { grid-column: 1 / -1; cursor: default; }
-    .jednotka { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--modra); color: #fff; border-radius: 10px; padding: 10px 14px; margin: 4px 0 12px; }
-    .jednotka label { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: #d9dee6; }
-    .jednotka select { font: inherit; font-size: 1.15rem; font-weight: 700; padding: 7px 10px; border-radius: 8px; border: 0; background: #fff; color: var(--modra); min-width: 260px; max-width: 100%; cursor: pointer; }
-    .jednotka .info { font-size: .85rem; color: #d9dee6; flex: 1; min-width: 200px; }
+    .karta { position: relative; }
+    .jednotka { position: absolute; top: 16px; left: 20px; display: flex; flex-direction: column; gap: 2px; max-width: calc(50% - 110px); }
+    .jednotka label { font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; color: var(--seda); }
+    .jednotka select { font: inherit; font-size: .9rem; font-weight: 600; padding: 5px 8px; border-radius: 7px; border: 1px solid #c9d1da; background: #fff; color: var(--modra); cursor: pointer; max-width: 100%; }
+    .jednotka select.vybrana { border-color: #ba9344; box-shadow: 0 0 0 2px #f1e4c6; }
+    .jednotka .info { font-size: .72rem; color: var(--seda); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .odesBtn { font: inherit; font-size: .85rem; font-weight: 600; padding: 5px 10px; border-radius: 7px; border: 1px solid #c9d1da; background: #fff; color: var(--modra); cursor: pointer; white-space: nowrap; }
+    .odesBtn:hover { border-color: var(--modra); }
+    .odesBtn.aktivni { background: var(--modra); color: #fff; border-color: var(--modra); }
+    @media (max-width: 700px) { .jednotka { position: static; max-width: none; margin-bottom: 8px; } }
     .prepinace { display: inline-flex; gap: 0; margin: 0 0 10px; border: 1px solid #c9d1da; border-radius: 8px; overflow: hidden; }
     .prepinace button { font: inherit; font-size: .88rem; padding: 6px 14px; border: 0; background: #fff; color: var(--modra); cursor: pointer; }
     .prepinace button.aktivni { background: var(--modra); color: #fff; }
@@ -95,6 +101,12 @@
 <body>
 <div class="karta">
   <img class="logo" src="logo.png" alt="LM účetní kancelář">
+  <div class="jednotka" id="jednotkaBox" hidden>
+    <label for="kdo">Účetní jednotka</label>
+    <div style="display:flex;gap:6px;align-items:center"><select id="kdo"><option value="">Všechny</option></select>
+      <button type="button" class="odesBtn" id="odesBtn" title="Kdo smí posílat doklady">👥 Odesílatelé</button></div>
+    <span class="info" id="jednotkaInfo"></span>
+  </div>
   <div id="bezOdkazu" hidden><h1>Chybí odkaz</h1><p>Otevřete odkaz, který vám poslal správce.</p></div>
 
   <div id="aplikace" hidden>
@@ -105,11 +117,6 @@
         <button class="tlacitko hlavni male" id="obnovit">↻ Obnovit</button>
       </div>
     </div>
-    <div class="jednotka">
-      <label for="kdo">Účetní jednotka</label>
-      <select id="kdo"><option value="">Všechny účetní jednotky</option></select>
-      <span class="info" id="jednotkaInfo"></span>
-    </div>
     <div id="zprava"></div>
     <div class="zalozky">
       <button data-zalozka="hotovost" class="aktivni">Hotovostní doklady</button>
@@ -119,7 +126,6 @@
       <button data-zalozka="duplicity" id="zalDuplicity" hidden>Duplicity <span id="pocetDuplicit"></span></button>
       <button data-zalozka="mesice">Souhrny</button>
       <button data-zalozka="oznameni">Odeslané e-maily</button>
-      <button data-zalozka="odesilatele">Odesílatelé</button>
     </div>
 
     <div id="z-doklady" class="rozdeleni">
@@ -215,6 +221,13 @@ if (!p.s || !p.u) {
   $('obnovit').onclick = () => volej('ucetni_prehled', {}, $('obnovit'));
   ['obdobi', 'druh', 'hledat'].forEach(id => $(id).addEventListener('input', vykresli));
   $('kdo').addEventListener('input', () => { $('kdo').dataset.vybrano = $('kdo').value; try { localStorage.setItem('lenka-ucetni-jednotka', $('kdo').value); } catch (e) { /* nevadí */ } vykresli(); });
+  // Odesílatelé: správa lidí, ne doklady → tlačítko nahoře u účetní jednotky; druhé klepnutí vrátí na doklady
+  $('odesBtn').onclick = () => {
+    if ($('odesBtn').classList.contains('aktivni')) { document.querySelector('[data-zalozka="' + rezim + '"]').click(); return; }
+    document.querySelectorAll('[data-zalozka]').forEach(x => x.classList.remove('aktivni'));
+    $('z-doklady').hidden = true; ['mesice', 'oznameni'].forEach(x => { $('z-' + x).hidden = true; });
+    $('z-odesilatele').hidden = false; $('odesBtn').classList.add('aktivni');
+  };
   document.querySelectorAll('[data-po]').forEach(b => b.onclick = () => {
     document.querySelectorAll('[data-po]').forEach(x => x.classList.toggle('aktivni', x === b)); poSouhrnu = b.dataset.po; vykresliMesice();
   });
@@ -225,6 +238,7 @@ if (!p.s || !p.u) {
     if (seznamovy) { rezim = z; vykresli(); }
     $('z-doklady').hidden = !seznamovy;
     ['mesice', 'oznameni', 'odesilatele'].forEach(x => { $('z-' + x).hidden = x !== z; });
+    $('odesBtn').classList.remove('aktivni');
     prizpusobVysku();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') zavriNahled(); });
@@ -522,13 +536,21 @@ function vykresliJednotku() {
   const sel = $('kdo');
   if (sel.dataset.vybrano === undefined) { try { sel.dataset.vybrano = localStorage.getItem('lenka-ucetni-jednotka') || ''; } catch (e) { sel.dataset.vybrano = ''; } }
   const vybrany = sel.dataset.vybrano;
-  const org = data.organizace || [];
-  const jmena = [...new Set(org.map(o => o.jmeno).concat(data.doklady.map(d => d.kdo)))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'cs'));
+  // Jen organizace (školy, firmy), ne lidé – staré záznamy ze dřívější verze (člověk místo organizace) se nenabízejí
+  const org = (data.organizace || []).filter(o => !jeClovek(o));
+  const jmena = org.map(o => o.jmeno).sort((a, b) => a.localeCompare(b, 'cs'));
+  $('jednotkaBox').hidden = false;
   const platny = jmena.indexOf(vybrany) >= 0 ? vybrany : '';
-  sel.innerHTML = '<option value="">Všechny účetní jednotky</option>' + jmena.map(j => '<option' + (j === platny ? ' selected' : '') + '>' + esc(j) + '</option>').join('');
+  sel.classList.toggle('vybrana', !!platny);
+  sel.innerHTML = '<option value="">Všechny</option>' + jmena.map(j => '<option' + (j === platny ? ' selected' : '') + '>' + esc(j) + '</option>').join('');
   const o = org.find(x => x.jmeno === platny);
-  $('jednotkaInfo').textContent = !platny ? 'Zobrazuje se vše dohromady. Vyberte jednotku, na které pracujete.'
-    : o && o.ico ? (o.nazev && o.nazev !== o.jmeno ? o.nazev + ' · ' : '') + 'IČO ' + o.ico : '';
+  $('jednotkaInfo').textContent = o && o.ico ? 'IČO ' + o.ico : '';
+  $('jednotkaInfo').title = sel.title = o && o.nazev ? o.nazev : '';
+}
+/** Záznam ze starší verze, kde řádek byl člověk (jméno a příjmení), ne organizace (stejné pravidlo jako ve Správě). */
+function jeClovek(o) {
+  return !(o.osoby || []).length && /^\S+ \S+$/.test(o.jmeno) && !/^IČO /.test(o.jmeno) && !/škol|firma|s\.r\.o|a\.s\.|obec|město|spol|^(ZŠ|MŠ|SŠ|ZUŠ|ŠJ|DDM|ŠD)\s/i.test(o.jmeno) &&
+    !(o.nazev && o.nazev.toLowerCase() !== o.jmeno.toLowerCase() && /škol|organizace|s\.r\.o|a\.s\.|spol|obec|město|ústav|družstvo/i.test(o.nazev));
 }
 const jednotka = () => $('kdo').value;
 
@@ -574,7 +596,7 @@ const rozepsano = {};   // rozepsaný formulář (jméno, e-mail) přežije obno
 function vykresliOdesilatele() {
   const box = $('odesilatele');
   if (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;   // nepřepisovat při psaní
-  const org = data.organizace && data.organizace.filter(o => !jednotka() || o.jmeno === jednotka());
+  const org = data.organizace && data.organizace.filter(o => !jeClovek(o) && (!jednotka() || o.jmeno === jednotka()));
   if (!org) { box.innerHTML = '<p class="rada">Server běží na starší verzi – je potřeba do Apps Scriptu vložit nové soubory (správce).</p>'; return; }
   box.innerHTML = org.length ? '' : '<p class="rada">Zatím žádná organizace. Založí ji správce.</p>';
   org.forEach(o => {
