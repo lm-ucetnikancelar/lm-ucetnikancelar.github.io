@@ -125,7 +125,7 @@
   <button type="button" class="odesBtn" id="odesBtn" title="Nastavení: odesílatelé a zkratky">⚙️ Nastavení</button>
   <div class="jednotka" id="jednotkaBox" hidden>
     <label for="kdo">Účetní jednotka</label>
-    <select id="kdo"><option value="">Všechny</option></select>
+    <select id="kdo" autocomplete="off"><option value="">Všechny</option></select>
   </div>
   </header>
   <div id="bezOdkazu" hidden><h1>Chybí odkaz</h1><p>Otevřete odkaz, který vám poslal správce.</p></div>
@@ -152,13 +152,13 @@
     <div id="z-doklady" class="rozdeleni">
      <div class="levy">
       <div class="filtry">
-        <select id="obdobi">
-          <option value="vse">Všechna období</option>
+        <select id="obdobi" autocomplete="off">
+          <option value="vse" selected>Všechna období</option>
           <option value="7">Posledních 7 dní</option>
-          <option value="mesic" selected>Tento měsíc</option>
+          <option value="mesic">Tento měsíc</option>
           <option value="minuly">Minulý měsíc</option>
         </select>
-        <select id="druh">
+        <select id="druh" autocomplete="off">
           <option value="">Všechny druhy</option>
           <option value="hotovost">Hotovost</option>
           <option value="karta">Platby kartou</option>
@@ -242,7 +242,7 @@ if (!p.s || !p.u) {
   volej('ucetni_prehled');
   $('obnovit').onclick = () => volej('ucetni_prehled', {}, $('obnovit'));
   ['obdobi', 'druh', 'hledat'].forEach(id => $(id).addEventListener('input', vykresli));
-  $('kdo').addEventListener('input', () => { $('kdo').dataset.vybrano = $('kdo').value; try { localStorage.setItem('lenka-ucetni-jednotka', $('kdo').value); } catch (e) { /* nevadí */ } vykresli(); });
+  $('kdo').addEventListener('input', () => { $('kdo').dataset.vybrano = $('kdo').value; vykresli(); });
   // Odesílatelé: správa lidí, ne doklady → tlačítko nahoře u účetní jednotky; druhé klepnutí vrátí na doklady
   $('odesBtn').onclick = () => {
     if ($('odesBtn').classList.contains('aktivni')) { document.querySelector('[data-zalozka="' + rezim + '"]').click(); return; }
@@ -559,7 +559,7 @@ let poSouhrnu = 'mesic';
 /** Přepínač účetní jednotky nahoře: platí pro všechny záložky. */
 function vykresliJednotku() {
   const sel = $('kdo');
-  if (sel.dataset.vybrano === undefined) { try { sel.dataset.vybrano = localStorage.getItem('lenka-ucetni-jednotka') || ''; } catch (e) { sel.dataset.vybrano = ''; } }
+  if (sel.dataset.vybrano === undefined) sel.dataset.vybrano = '';   // po otevření vždy Všechny
   const vybrany = sel.dataset.vybrano;
   // Jen organizace (školy, firmy), ne lidé – staré záznamy ze dřívější verze (člověk místo organizace) se nenabízejí
   const org = (data.organizace || []).filter(o => !jeClovek(o));
