@@ -170,7 +170,6 @@
         <span class="jenKontrola" style="--b:#d1453b">nečitelné / chybí údaj</span><span class="jenKontrola" style="--b:#e8a33a">ověřit (nejistota, duplicita…)</span><span style="--b:#3c9a52">schváleno k proplacení</span>
       </div>
       <p class="kdo" id="souhrn"></p>
-      <button class="tlacitko vedlejsi male" id="export">⬇ Stáhnout výběr do Excelu (CSV)</button>
       <p class="rada" id="radaRezim"></p>
       <button class="tlacitko vedlejsi male" id="smazatVse" hidden>🗑 Smazat trvale všechny zobrazené duplicity</button>
       <div id="seznam"></div>
@@ -258,7 +257,6 @@ if (!p.s || !p.u) {
     prizpusobVysku();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') zavriNahled(); });
-  $('export').onclick = exportCsv;
   $('smazatVse').onclick = ev => {
     const t = ev.target;
     if (!t.dataset.potvrdit) { t.dataset.potvrdit = '1'; t.textContent = 'Opravdu smazat ' + vyber.length + ' duplicit z evidence i Disku? Klepněte znovu'; setTimeout(() => { delete t.dataset.potvrdit; t.textContent = '🗑 Smazat trvale všechny zobrazené duplicity'; }, 5000); return; }
