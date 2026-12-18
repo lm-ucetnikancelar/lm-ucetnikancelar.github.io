@@ -472,7 +472,7 @@ function posliOdkazOsobe_(sh, r, jmeno, email) {
       li('Bez signálu nevadí: doklady zůstanou v telefonu a odešlou se samy později.') + '</ol>' +
     '<h3 style="margin:20px 0 6px">Aby šel doklad přečíst</h3><ul style="padding-left:20px;margin:0">' +
       li('Celý doklad v záběru, všechny 4 rohy, rovně shora, dobré světlo bez stínu a odlesku.') +
-      li('Fakturu v PDF pošlete přímo jako PDF, ne jako fotku obrazovky.') +
+      li('Fakturu v PDF můžete poslat přímo jako PDF, ne jako fotku obrazovky.') +
       li('Originál si nechte, dokud účetní nepotvrdí, že je vše v pořádku.') + '</ul>' +
     '<p style="margin-top:22px">Odkaz je určený Vám, dál ho prosím neposílejte. Kolega nebo kolegyně dostane vlastní od účetní.</p>' +
     '<p style="color:#666;font-size:12px;margin-top:26px">Zpráva je odeslána automaticky z aplikace Doklady LM. S dotazy se obraťte na účetní.</p></div>';
