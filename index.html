@@ -88,6 +88,9 @@ const doklady = [];          // odeslané doklady (fronta): {uid, stav, stranky,
 let poradi = 0, bezi = 0, primeOk = true, primeChyby = 0, overeno = null;
 let zmenaKdo = false, novyKdo = false, osoby = [], kdoVPameti = '';   // kdo posílá (osoba napárovaná ke škole)
 const KLIC_KDO = 'lenka-posila-' + p.k;
+// Osobní odkaz z e-mailu (…&j=Jméno Příjmení): jméno se vyplní samo
+const jmenoZOdkazu = (new URLSearchParams(location.search || location.hash.replace(/^#/, '?')).get('j') || '').replace(/\s+/g, ' ').trim();
+if (p.k && jmenoZOdkazu && platneJmeno(jmenoZOdkazu)) { try { localStorage.setItem(KLIC_KDO, jmenoZOdkazu); } catch (e) { kdoVPameti = jmenoZOdkazu; } }
 
 // ---------------------------------------------------------------- úschova
 const uschova = (() => {
@@ -129,7 +132,8 @@ if (!p.s || !p.k) {
     localStorage.setItem('lenka-info', JSON.stringify({ k: p.k, jmeno: d.jmeno, maxMb: d.maxMb, osoby }));
   }).catch(e => { if (e.trvala) zprava('chyba', e.message); });
 
-  const odkaz = location.origin + location.pathname + '?s=' + p.s + (p.d ? '&d=' + p.d : '') + '&k=' + p.k;
+  const odkaz = location.origin + location.pathname + '?s=' + p.s + (p.d ? '&d=' + p.d : '') + '&k=' + p.k +
+    (jmenoZOdkazu ? '&j=' + encodeURIComponent(jmenoZOdkazu) : '');
   if (!location.search && history.replaceState) history.replaceState(null, '', odkaz);   // iPhone uloží na plochu adresu i s kódem
   navodPlocha(document.getElementById('plocha'), odkaz, 'lenka-plocha-skryt');
 

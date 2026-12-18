@@ -247,6 +247,14 @@ function apiSprava_(p) {
       sh.getRange(r, OD.ORG_ICO, 1, 4).setNumberFormat('@').setValues([[ico, org.nazev, org.adresa, org.dic || '']]);
       return prehled_(sh);
     }
+    case 'sprava_poslat_odkaz': {
+      const r = radekPodleKodu_(sh, p.k);
+      const o = nactiOsoby_(sh, r).find(x => x.jmeno === String(p.jmeno || '').trim());
+      if (!o) throw new Error('Odesílatel nenalezen.');
+      if (!o.email) throw new Error('U ' + o.jmeno + ' chybí e-mail. Odeberte ho a přidejte znovu i s e-mailem.');
+      posliOdkazOsobe_(sh, r, o.jmeno, o.email);
+      return prehled_(sh);
+    }
     case 'sprava_osoba_odebrat': {
       const r = radekPodleKodu_(sh, p.k);
       const jmeno = String(p.jmeno || '').trim();
@@ -354,6 +362,40 @@ function apiUcetni_(p) {
       try { neniDuplicita_(p); } finally { lock.releaseLock(); }
       break;
     }
+    case 'ucetni_osoba_pridat': {
+      // Účetní přidá člověka do organizace a hned mu e-mailem pošle odkaz s návodem
+      const lock = LockService.getScriptLock(); lock.waitLock(30 * 1000);
+      try {
+        const sh = listOdesilatelu_();
+        const r = radekPodleKodu_(sh, p.k);
+        const jmeno = String(p.jmeno || '').replace(/\s+/g, ' ').trim();
+        if (!platneJmenoOsoby_(jmeno)) throw new Error('Zadejte jméno i příjmení, např. Jana Nováková.');
+        const email = emaily_(p.email).split(', ')[0] || '';
+        if (!email) throw new Error('Zadejte e-mail, odkaz s návodem přijde na něj.');
+        posliOdkazOsobe_(sh, r, jmeno, email);   // nejdřív e-mail: když neodejde, nic se nepřidá
+        pridejOsobu_(sh, r, jmeno, email);
+      } finally { lock.releaseLock(); }
+      break;
+    }
+    case 'ucetni_poslat_odkaz': {
+      const sh = listOdesilatelu_();
+      const r = radekPodleKodu_(sh, p.k);
+      const o = nactiOsoby_(sh, r).find(x => x.jmeno === String(p.jmeno || '').trim());
+      if (!o) throw new Error('Odesílatel nenalezen. Klepněte na ↻ Obnovit.');
+      if (!o.email) throw new Error('U ' + o.jmeno + ' chybí e-mail. Odeberte ho a přidejte znovu i s e-mailem.');
+      posliOdkazOsobe_(sh, r, o.jmeno, o.email);
+      break;
+    }
+    case 'ucetni_osoba_odebrat': {
+      const lock = LockService.getScriptLock(); lock.waitLock(30 * 1000);
+      try {
+        const sh = listOdesilatelu_();
+        const r = radekPodleKodu_(sh, p.k);
+        const jmeno = String(p.jmeno || '').trim();
+        ulozOsoby_(sh, r, nactiOsoby_(sh, r).filter(x => x.jmeno !== jmeno));
+      } finally { lock.releaseLock(); }
+      break;
+    }
     case 'ucetni_oznamit': {
       const v = odeslatOznameni();
       const data = prehledUcetni_();
@@ -391,8 +433,54 @@ function prehledUcetni_() {
   const sh = ss.getSheetByName(LIST_ODESILATELE);
   const emaily = emailyOdesilatelu_(ss);
   return { doklady, slozka, mesice: mesicniSouhrn_(ss), oznameni: historieOznameni_(ss), emaily: Object.keys(emaily),
-    ai: !!prop_('GEMINI_KLIC', true), tabulka: sh ? ss.getUrl() : '',
+    ai: !!prop_('GEMINI_KLIC', true), tabulka: sh ? ss.getUrl() : '', organizace: organizaceProUcetni_(sh),
     server: { duplicity: prop_('DUPLICITY_STAV', true) || '' } };
+}
+
+/** Organizace a jejich odesílatelé pro aplikaci účetní (záložka Odesílatelé). */
+function organizaceProUcetni_(sh) {
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, OD_HLAVICKA.length).getValues()
+    .filter(r => String(r[OD.JMENO - 1]).trim() && r[OD.KOD - 1])
+    .map(r => ({ k: r[OD.KOD - 1], jmeno: String(r[OD.JMENO - 1]).trim(), aktivni: r[OD.AKTIVNI - 1] === true,
+      osoby: nactiOsobyZTextu_(r[OD.OSOBY - 1]) }))
+    .sort((a, b) => a.jmeno.localeCompare(b.jmeno, 'cs'));
+}
+
+/** E-mail odesílateli: osobní odkaz (jméno už předvyplněné) a návod, jak doklady posílat. Zapíše se do listu Oznámení. */
+function posliOdkazOsobe_(sh, r, jmeno, email) {
+  const org = String(sh.getRange(r, OD.JMENO).getValue()).trim();
+  if (sh.getRange(r, OD.AKTIVNI).getValue() !== true) throw new Error('Organizace ' + org + ' je vypnutá, odkaz by nefungoval. Napište správci.');
+  const zaklad = odkazOdesilatele_(sh.getRange(r, OD.KOD).getValue());
+  if (!zaklad) throw new Error('Odkaz zatím není k dispozici. Napište správci.');
+  const odkaz = zaklad + '&j=' + encodeURIComponent(jmeno);
+  const e = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const li = t => '<li style="margin:4px 0">' + t + '</li>';
+  const html = '<div style="font-family:Arial,sans-serif;color:#13253d;font-size:15px;line-height:1.5;max-width:600px">' +
+    '<p>Dobrý den,</p>' +
+    '<p>účetní Vás přidala jako odesílatele dokladů za <b>' + e(org) + '</b>. Účtenky a faktury jí budete posílat z telefonu: vyfotíte a odešlete.</p>' +
+    '<p style="margin:22px 0"><a href="' + e(odkaz) + '" style="background:#ba9344;color:#fff;text-decoration:none;padding:14px 22px;border-radius:10px;font-weight:bold;display:inline-block">📷 Otevřít aplikaci Doklady LM</a></p>' +
+    '<h3 style="margin:20px 0 6px">Poprvé (jen jednou)</h3><ol style="padding-left:20px;margin:0">' +
+      li('Otevřete tento e-mail <b>v telefonu</b> a klepněte na tlačítko výše.') +
+      li('Kdyby se stránka otevřela uvnitř jiné aplikace (Gmail, Seznam…), stránka sama poradí, jak ji otevřít v <b>Chrome</b> (Android) nebo <b>Safari</b> (iPhone).') +
+      li('Na stránce rozklikněte <b>📲 Přidat na plochu telefonu</b> a postupujte podle návodu. Potom aplikaci otevírejte z ikony <b>LM</b> na ploše.') +
+      li('Vaše jméno <b>' + e(jmeno) + '</b> je už vyplněné.') + '</ol>' +
+    '<h3 style="margin:20px 0 6px">Jak poslat doklad</h3><ol style="padding-left:20px;margin:0">' +
+      li('Klepněte na <b>📷 Vyfotit nový doklad</b>, nebo <b>🖼️ Vybrat z galerie nebo PDF</b>.') +
+      li('Celý doklad → <b>✅ Odeslat doklad (je kompletní)</b>. Další list téže faktury nebo dlouhé účtenky → <b>📷 Pokračovat další stránkou TOHOTO dokladu</b>.') +
+      li('Každý doklad posílejte zvlášť. Aplikaci nezavírejte, dokud svítí „Nezavírejte aplikaci“. Hotovo je při zeleném <b>„Vše odesláno a ověřeno“</b>.') +
+      li('Bez signálu nevadí: doklady zůstanou v telefonu a odešlou se samy později.') + '</ol>' +
+    '<h3 style="margin:20px 0 6px">Aby šel doklad přečíst</h3><ul style="padding-left:20px;margin:0">' +
+      li('Celý doklad v záběru, všechny 4 rohy, rovně shora, dobré světlo bez stínu a odlesku.') +
+      li('Fakturu v PDF pošlete přímo jako PDF, ne jako fotku obrazovky.') +
+      li('Originál si nechte, dokud účetní nepotvrdí, že je vše v pořádku.') + '</ul>' +
+    '<p style="margin-top:22px">Odkaz je určený Vám, dál ho prosím neposílejte. Kolega nebo kolegyně dostane vlastní od účetní.</p>' +
+    '<p style="color:#666;font-size:12px;margin-top:26px">Zpráva je odeslána automaticky z aplikace Doklady LM. S dotazy se obraťte na účetní.</p></div>';
+  const text = 'Dobrý den,\n\núčetní Vás přidala jako odesílatele dokladů za ' + org + '.\n\nOtevřete v telefonu tento odkaz: ' + odkaz +
+    '\n\nNa stránce rozklikněte „Přidat na plochu telefonu“ a postupujte podle návodu. Vaše jméno ' + jmeno + ' je už vyplněné.' +
+    '\nDoklad: Vyfotit nový doklad → Odeslat doklad (je kompletní). Každý doklad zvlášť.\n\nS dotazy se obraťte na účetní.';
+  MailApp.sendEmail({ to: email, subject: 'Posílání dokladů účetní – ' + org, body: text, htmlBody: html, name: 'LM účetní kancelář' });
+  try { pripravListOznameni_(sh.getParent()).appendRow([new Date(), org, email, 'Odkaz pro odesílání: ' + jmeno, '', '']); } catch (x) { /* záznam není nutný */ }
 }
 
 // ============================================================================
