@@ -465,7 +465,7 @@ function apiUcetni_(p) {
       break;
     }
     case 'ucetni_zkratka': {
-      // Zkratky, které si účetní nastaví pro účetní jednotky (o, podle kódu) a osoby (p, podle jména) – jen pro zobrazení
+      // Zkratky, které si účetní nastaví pro účetní jednotky (o, podle kódu) a osoby (p, „kód organizace|jméno“) – jen pro zobrazení
       const props = PropertiesService.getScriptProperties();
       const zk = zkratky_();
       const typ = p.typ === 'o' ? 'o' : 'p';
@@ -473,6 +473,7 @@ function apiUcetni_(p) {
       if (!klic) throw new Error('Chybí, čemu zkratka patří.');
       const hodnota = String(p.zkratka || '').replace(/\s+/g, ' ').trim().slice(0, 15);
       if (hodnota) zk[typ][klic] = hodnota; else delete zk[typ][klic];
+      if (typ === 'p' && klic.indexOf('|') > 0) delete zk.p[klic.split('|').slice(1).join('|')];   // starší zkratka jen podle jména
       props.setProperty('ZKRATKY', JSON.stringify(zk));
       break;
     }
