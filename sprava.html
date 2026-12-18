@@ -273,6 +273,7 @@ function vykresli() {
       '<div style="margin:8px 0 4px"><b>Odesílatelé</b></div>' +
       (osoby.map((x, i) => '<div class="org-osoba"><span>👤 ' + esc(x.jmeno) +
         (x.email ? ' <small style="color:#666">· ' + esc(x.email) + '</small>' : '') + '</span>' +
+        (x.email && o.aktivni ? '<button data-poslat="' + i + '" title="Poslat e-mailem odkaz a návod" style="color:#13253d">✉️ poslat odkaz</button>' : '') +
         '<button data-osoba="' + i + '" title="Odebrat">✕ odebrat</button></div>').join('') ||
         '<p class="rada" style="margin:2px 0">Zatím nikdo. Přidejte je tady, nebo se přidají sami na odkazu organizace.</p>') +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px"><input type="text" data-a="osJmeno" placeholder="Jméno Příjmení" style="flex:2;min-width:140px">' +
@@ -339,6 +340,8 @@ function vykresli() {
       if (!emailyOk(pole('osEmail'))) { chyba('E-mail není celý (chybí @ a doména).'); return; }
       volej('sprava_osoba_pridat', { k: o.k, jmeno: pole('osJmeno'), email: pole('osEmail') }, ev.target).then(ok => ok && toast('Odesílatel přidán'));
     };
+    r.querySelectorAll('[data-poslat]').forEach(b => b.onclick = ev =>
+      volej('sprava_poslat_odkaz', { k: o.k, jmeno: osoby[b.dataset.poslat].jmeno }, ev.target).then(ok => ok && toast('Odkaz s návodem odeslán na ' + osoby[b.dataset.poslat].email)));
     r.querySelectorAll('[data-osoba]').forEach(b => b.onclick = ev =>
       volej('sprava_osoba_odebrat', { k: o.k, jmeno: osoby[b.dataset.osoba].jmeno }, ev.target).then(ok => ok && toast('Odebráno')));
     q('ares').onclick = ev => volej('sprava_organizace', { k: o.k, ico: pole('ico'), ares: true }, ev.target)

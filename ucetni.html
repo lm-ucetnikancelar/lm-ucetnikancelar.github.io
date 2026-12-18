@@ -107,6 +107,7 @@
       <button data-zalozka="duplicity" id="zalDuplicity" hidden>Duplicity <span id="pocetDuplicit"></span></button>
       <button data-zalozka="mesice">Měsíce</button>
       <button data-zalozka="oznameni">Oznámení</button>
+      <button data-zalozka="odesilatele">Odesílatelé</button>
     </div>
 
     <div id="z-doklady" class="rozdeleni">
@@ -158,6 +159,11 @@
       <div id="oznameni"></div>
     </div>
 
+    <div id="z-odesilatele" hidden>
+      <p class="rada" style="margin-top:0">Kdo smí posílat doklady. Napište jméno a e-mail a klepněte na <b>Přidat a poslat odkaz</b>: člověku hned přijde e-mail s odkazem a návodem. Novou školu nebo firmu založí správce.</p>
+      <div id="odesilatele"></div>
+    </div>
+
     <details class="plocha" id="plocha"></details>
   </div>
 </div>
@@ -201,7 +207,7 @@ if (!p.s || !p.u) {
     const z = b.dataset.zalozka, seznamovy = REZIMY.indexOf(z) >= 0;
     if (seznamovy) { rezim = z; vykresli(); }
     $('z-doklady').hidden = !seznamovy;
-    ['mesice', 'oznameni'].forEach(x => { $('z-' + x).hidden = x !== z; });
+    ['mesice', 'oznameni', 'odesilatele'].forEach(x => { $('z-' + x).hidden = x !== z; });
     prizpusobVysku();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') zavriNahled(); });
@@ -334,7 +340,7 @@ function vykresli() {
     s.append(radekDokladu(d));
   });
   if (!vyber.length) s.innerHTML = '<p class="rada">V tomto výběru nejsou žádné doklady.</p>';
-  vykresliKontrolu(); vykresliMesice(); vykresliOznameni();
+  vykresliKontrolu(); vykresliMesice(); vykresliOznameni(); vykresliOdesilatele();
 }
 
 function radekDokladu(d, bezCasu) {
@@ -514,6 +520,53 @@ function vykresliOznameni() {
     o.map(x => '<tr><td>' + esc(x.cas) + '</td><td>' + esc(x.kdo) + '</td><td>' + esc(x.email) + '</td><td>' + esc(x.doklady) + '</td><td class="n">' + kc(x.castka) + '</td></tr>').join('') + '</table>'
     : '<p class="rada">Zatím nebyl odeslán žádný e-mail.</p>';
 }
+
+const rozepsano = {};   // rozepsaný formulář (jméno, e-mail) přežije obnovení seznamu
+function vykresliOdesilatele() {
+  const box = $('odesilatele');
+  if (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;   // nepřepisovat při psaní
+  const org = data.organizace;
+  if (!org) { box.innerHTML = '<p class="rada">Server běží na starší verzi – je potřeba do Apps Scriptu vložit nové soubory (správce).</p>'; return; }
+  box.innerHTML = org.length ? '' : '<p class="rada">Zatím žádná organizace. Založí ji správce.</p>';
+  org.forEach(o => {
+    const s = document.createElement('div'); s.className = 'skupina';
+    const r = rozepsano[o.k] || {};
+    s.innerHTML = '<h3>' + esc(o.jmeno) + (o.aktivni ? '' : ' <small style="color:#b3261e">vypnutá – posílání nefunguje, napište správci</small>') + '</h3>' +
+      (o.osoby.length ? o.osoby.map((x, i) => '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid #eee">' +
+        '<span style="flex:1;min-width:180px">👤 <b>' + esc(x.jmeno) + '</b>' + (x.email ? ' <small style="color:#666">· ' + esc(x.email) + '</small>' : ' <small style="color:#b3261e">· bez e-mailu</small>') + '</span>' +
+        (x.email && o.aktivni ? '<button class="tlacitko vedlejsi male" style="margin:0" data-znovu="' + i + '">✉️ Poslat odkaz znovu</button>' : '') +
+        '<button class="tlacitko vedlejsi male" style="margin:0;color:#b3261e" data-odebrat="' + i + '">✕ Odebrat</button></div>').join('')
+        : '<p class="rada" style="margin:2px 0">Zatím nikdo.</p>') +
+      (o.aktivni ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">' +
+        '<input type="text" data-jmeno placeholder="Jméno Příjmení" value="' + esc(r.jmeno || '') + '" style="flex:2;min-width:160px;padding:9px;border:1px solid #d0d7de;border-radius:8px;font:inherit">' +
+        '<input type="email" inputmode="email" data-email placeholder="E-mail" value="' + esc(r.email || '') + '" style="flex:2;min-width:160px;padding:9px;border:1px solid #d0d7de;border-radius:8px;font:inherit">' +
+        '<button class="tlacitko zlate male" style="margin:0" data-pridat>➕ Přidat a poslat odkaz</button></div>' : '');
+    const j = s.querySelector('[data-jmeno]'), m = s.querySelector('[data-email]');
+    if (j) [j, m].forEach(x => x.oninput = () => { rozepsano[o.k] = { jmeno: j.value, email: m.value }; });
+    const pridat = s.querySelector('[data-pridat]');
+    if (pridat) pridat.onclick = async ev => {
+      const jmeno = j.value.replace(/\s+/g, ' ').trim(), email = m.value.trim();
+      if (!/^[\p{L}][\p{L}'’.-]+(?: +[\p{L}][\p{L}'’.-]+)+$/u.test(jmeno)) return chybaOd('Napište jméno i příjmení, např. Jana Nováková.');
+      if (!/^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(email)) return chybaOd('Napište celý e-mail, např. jana.novakova@seznam.cz.');
+      if (o.osoby.some(x => x.jmeno.toLowerCase() === jmeno.toLowerCase())) return chybaOd(jmeno + ' už v seznamu je. Odkaz pošlete tlačítkem „Poslat odkaz znovu“.');
+      ev.target.textContent = 'Posílám…';
+      delete rozepsano[o.k]; j.blur(); m.blur();
+      if (await volej('ucetni_osoba_pridat', { k: o.k, jmeno, email }, ev.target)) toast('Přidáno. Odkaz s návodem odešel na ' + email);
+      else { rozepsano[o.k] = { jmeno, email }; vykresliOdesilatele(); $('zprava').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    };
+    s.querySelectorAll('[data-znovu]').forEach(b => b.onclick = async ev => {
+      const x = o.osoby[b.dataset.znovu];
+      if (await volej('ucetni_poslat_odkaz', { k: o.k, jmeno: x.jmeno }, ev.target)) toast('Odkaz odeslán na ' + x.email);
+    });
+    s.querySelectorAll('[data-odebrat]').forEach(b => b.onclick = async ev => {
+      const x = o.osoby[b.dataset.odebrat], t = ev.target;
+      if (!t.dataset.potvrdit) { t.dataset.potvrdit = '1'; t.textContent = 'Opravdu odebrat? Klepněte znovu'; setTimeout(() => { delete t.dataset.potvrdit; t.textContent = '✕ Odebrat'; }, 4000); return; }
+      if (await volej('ucetni_osoba_odebrat', { k: o.k, jmeno: x.jmeno }, t)) toast(x.jmeno + ' odebrán(a)');
+    });
+    box.append(s);
+  });
+}
+function chybaOd(text) { zprava('chyba', text); toast(text); $('zprava').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 
 function exportCsv() {
   const h = ['Doklad', 'Přijato', 'Odesílatel', 'Odeslal(a)', 'Druh', 'Datum dokladu', 'Splatnost', 'Dodavatel', 'IČO', 'Číslo dokladu', 'Var. symbol',
