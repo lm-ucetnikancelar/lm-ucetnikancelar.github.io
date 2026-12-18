@@ -59,7 +59,7 @@
     .dok .akce .zk { background: #1f7a3a; color: #fff; }
     .dok .akce .zk.hotovo { background: #dcefdc; color: #1a5e2b; }
     .stitek { font-size: .72rem; font-weight: 700; padding: 2px 7px; border-radius: 10px; background: var(--svetla); white-space: nowrap; }
-    .stitek.hotovost { background: #e6f1e3; color: #1a5e2b; } .stitek.faktura { background: #e3ecf8; color: #1f4f8a; }
+    .stitek.hotovost { background: #e6f1e3; color: #1a5e2b; } .stitek.karta { background: #fdf0d8; color: #8a5a00; } .stitek.faktura { background: #e3ecf8; color: #1f4f8a; }
     .stitek.predpis { background: #efe6f6; color: #5b2f86; } .stitek.ceka { background: #eee; color: #666; }
     .stitek.duplicita { background: #444; color: #fff; } .stitek.vraceno { background: #b3261e; color: #fff; }
     .dok.dup { opacity: .75; border-left-color: #444; background: #f4f4f4; }
@@ -101,6 +101,7 @@
     <div id="zprava"></div>
     <div class="zalozky">
       <button data-zalozka="hotovost" class="aktivni">Hotovostní doklady</button>
+      <button data-zalozka="karta">Platby kartou</button>
       <button data-zalozka="faktury">Faktury <span id="pocetKontrola"></span></button>
       <button data-zalozka="zauctovane">Zaúčtované doklady</button>
       <button data-zalozka="duplicity" id="zalDuplicity" hidden>Duplicity <span id="pocetDuplicit"></span></button>
@@ -121,6 +122,7 @@
         <select id="druh">
           <option value="">Všechny druhy</option>
           <option value="hotovost">Hotovost</option>
+          <option value="karta">Platby kartou</option>
           <option value="faktura">Faktury</option>
           <option value="predpis">Předpisy</option>
           <option value="jine">Jiné</option>
@@ -165,12 +167,15 @@
 'use strict';
 const p = parametry('lenka-ucetni');
 const $ = id => document.getElementById(id);
-const DRUH = { hotovost: 'Hotovost', faktura: 'Faktura', predpis: 'Předpis', jine: 'Jiné' };
+const DRUH = { hotovost: 'Hotovost', karta: 'Platba kartou', faktura: 'Faktura', predpis: 'Předpis', jine: 'Jiné' };
+/** Zaplaceno na místě (hotově nebo kartou): neschvaluje se, jen zaúčtuje. */
+const naMiste = druh => druh === 'hotovost' || druh === 'karta';
 let data = null, vyber = [];
-const REZIMY = ['hotovost', 'faktury', 'zauctovane', 'duplicity'];
+const REZIMY = ['hotovost', 'karta', 'faktury', 'zauctovane', 'duplicity'];
 let rezim = 'hotovost';
 const RADY = {
-  hotovost: 'Paragony a účtenky. Po zaúčtování do účetní knihy klepněte pod částkou na <b>Zaúčtovat?</b>, doklad se přesune do Zaúčtovaných.',
+  hotovost: 'Paragony a účtenky zaplacené hotově. Po zaúčtování do účetní knihy klepněte pod částkou na <b>Zaúčtovat?</b>, doklad se přesune do Zaúčtovaných.',
+  karta: 'Paragony a účtenky zaplacené platební kartou. Po zaúčtování do účetní knihy klepněte pod částkou na <b>Zaúčtovat?</b>, doklad se přesune do Zaúčtovaných.',
   faktury: 'Faktury, předpisy a smlouvy. Nejdřív <b>Schválit k proplacení</b> (odesílatel dostane e-mailem sestavu, denně kolem 15:00 nebo hned tlačítkem dole), po zaúčtování <b>Zaúčtovat?</b>.',
   duplicity: 'Doklady vyřazené jako jisté duplicity (stejné číslo, dodavatel i částka). Nepočítají se do součtů. <b>Smazat trvale</b> je odstraní z evidence i z Disku.',
   zauctovane: 'Zaúčtované doklady jsou jen ke čtení. Změna přes <b>✎ Upravit</b>, omyl vrátíte tlačítkem <b>↶ Vrátit mezi nezaúčtované</b>.',
@@ -273,7 +278,7 @@ function vRezimu(d, r) {
   if (r === 'zauctovane') return !!(z && z.zauctovano);
   if (z && z.zauctovano) return false;
   if (!zpracovany) return true;
-  return r === 'hotovost' ? z.druh === 'hotovost' : z.druh !== 'hotovost';
+  return naMiste(r) ? z.druh === r : !naMiste(z.druh);
 }
 
 function filtruj() {
@@ -309,8 +314,9 @@ function vykresli() {
   vyber = filtruj();
   const celkem = vyber.reduce((s, d) => s + czk(d), 0);
   const hot = vyber.filter(d => d.z && d.z.druh === 'hotovost').reduce((s, d) => s + czk(d), 0);
+  const kar = vyber.filter(d => d.z && d.z.druh === 'karta').reduce((s, d) => s + czk(d), 0);
   const probl = rezim === 'zauctovane' ? 0 : vyber.filter(d => d.z && d.z.zavaznost > 0).length;
-  $('souhrn').textContent = 'Dokladů: ' + vyber.length + ' · celkem ' + kc(celkem) + ' · z toho hotovost ' + kc(hot) + (probl ? ' · ⚠️ problémových: ' + probl : '');
+  $('souhrn').textContent = 'Dokladů: ' + vyber.length + ' · celkem ' + kc(celkem) + (hot ? ' · z toho hotovost ' + kc(hot) : '') + (kar ? ' · kartou ' + kc(kar) : '') + (probl ? ' · ⚠️ problémových: ' + probl : '');
   const dupl = data.doklady.filter(d => d.z && d.z.zpracovani === 'Duplicita');
   $('zalDuplicity').hidden = !dupl.length && rezim !== 'duplicity';
   $('pocetDuplicit').textContent = dupl.length ? '(' + dupl.length + ')' : '';
@@ -342,7 +348,7 @@ function radekDokladu(d, bezCasu) {
   const stitek = duplicita ? '<span class="stitek duplicita">Duplicita</span>'
     : zpracovano ? '<span class="stitek ' + z.druh + '">' + esc(DRUH[z.druh] || 'Jiné') + '</span>' + (z.vraceno ? ' <span class="stitek vraceno">↩ Vráceno</span>' : '')
     : '<span class="stitek ceka">' + (d.stav !== 'Hotovo' ? esc(d.stav) : z && /^Chyba/.test(z.zpracovani) ? 'Nezpracováno' : 'Zpracovává se') + '</span>';
-  const faktura = zpracovano && z.druh !== 'hotovost';
+  const faktura = zpracovano && !naMiste(z.druh);
   const aktivni = zpracovano && !duplicita && !z.vraceno && !zauctovano;   // lze schvalovat / zaúčtovat
   // Červený doklad (chybí částka, nečitelný, není to doklad…): nejde schválit ani zaúčtovat – jen opravit nebo vrátit
   const vadny = aktivni && !z.kontrola && Number(z.zavaznost) >= 2;
@@ -358,7 +364,7 @@ function radekDokladu(d, bezCasu) {
   el.innerHTML = '<div class="levo"><div class="r1">' + (bezCasu ? '' : '<span class="c">' + esc(d.cas) + '</span>') +
     '<span class="n">' + esc(d.doklad) + '</span>' + stitek +
     '<span class="k">' + (zpracovano && z.dodavatel ? '<b>' + esc(z.dodavatel) + '</b> · ' : '') + esc(d.kdo) + (d.posila ? ' · 👤 ' + esc(d.posila) : '') + (d.stran > 1 ? ' · ' + d.stran + ' str.' : '') + '</span></div>' +
-    (zpracovano ? '<div class="r2">' + [z.datum ? 'ze dne ' + dt(z.datum) : '', z.splatnost && z.druh !== 'hotovost' ? 'splatnost ' + dt(z.splatnost) : '',
+    (zpracovano ? '<div class="r2">' + [z.datum ? 'ze dne ' + dt(z.datum) : '', z.splatnost && !naMiste(z.druh) ? 'splatnost ' + dt(z.splatnost) : '',
       z.cislo ? 'č. ' + esc(z.cislo) : '', z.popis ? esc(z.popis) : '', z.uhrada ? esc(z.uhrada) : ''].filter(Boolean).join(' · ') + '</div>' : '') +
     (d.pozn ? '<div class="r2">💬 ' + esc(d.pozn) + '</div>' : '') +
     (z && z.upozorneni && !zauctovano ? (z.zavaznost ? '<div class="up">⚠️ ' : '<div class="r2">ℹ️ ') + esc(z.upozorneni) + '</div>' : '') +
@@ -432,7 +438,7 @@ function formularUpravy(d) {
 }
 
 function vykresliKontrolu() {
-  const fakt = data.doklady.filter(d => d.z && d.z.zpracovani === 'Hotovo' && d.z.druh !== 'hotovost' && !d.z.vraceno);
+  const fakt = data.doklady.filter(d => d.z && d.z.zpracovani === 'Hotovo' && !naMiste(d.z.druh) && !d.z.vraceno);
   const ceka = fakt.filter(d => !d.z.kontrola);
   $('pocetKontrola').textContent = ceka.length ? '(' + ceka.length + ')' : '';
   const neozn = fakt.filter(d => d.z.kontrola && !d.z.oznameno);
@@ -493,12 +499,12 @@ function vykresliMesice() {
   const m = data.mesice;
   if (!m) { $('mesice').innerHTML = ''; return; }
   const nm = s => { const [r, mm] = s.split('-'); return Number(mm) + '/' + r; };
-  $('mesice').innerHTML = (m.mesice.length ? '<table class="t"><tr><th>Měsíc</th><th class="n">Dokladů</th><th class="n">Hotovost</th><th class="n">Faktury</th><th class="n">Předpisy</th><th class="n">Jiné</th><th class="n">Celkem</th><th class="n">Ke schválení</th><th class="n">⚠️</th></tr>' +
-    m.mesice.map(x => '<tr><td>' + nm(x.mesic) + '</td><td class="n">' + x.pocet + '</td><td class="n">' + kc(x.hotovost) + '</td><td class="n">' + kc(x.faktura) + '</td><td class="n">' + kc(x.predpis) +
+  $('mesice').innerHTML = (m.mesice.length ? '<table class="t"><tr><th>Měsíc</th><th class="n">Dokladů</th><th class="n">Hotovost</th><th class="n">Kartou</th><th class="n">Faktury</th><th class="n">Předpisy</th><th class="n">Jiné</th><th class="n">Celkem</th><th class="n">Ke schválení</th><th class="n">⚠️</th></tr>' +
+    m.mesice.map(x => '<tr><td>' + nm(x.mesic) + '</td><td class="n">' + x.pocet + '</td><td class="n">' + kc(x.hotovost) + '</td><td class="n">' + kc(x.karta || 0) + '</td><td class="n">' + kc(x.faktura) + '</td><td class="n">' + kc(x.predpis) +
       '</td><td class="n">' + kc(x.jine) + '</td><td class="n"><b>' + kc(x.celkem) + '</b></td><td class="n">' + (x.kKontrole || '') + '</td><td class="n">' + (x.problemu || '') + '</td></tr>').join('') + '</table>'
     : '<p class="rada">Zatím žádné zpracované doklady.</p>') +
-    (m.odesilatele.length ? '<h2>Podle odesílatelů</h2><table class="t"><tr><th>Měsíc</th><th>Odesílatel</th><th class="n">Dokladů</th><th class="n">Celkem</th><th class="n">Hotovost</th><th class="n">Schváleno</th><th class="n">Oznámeno</th></tr>' +
-      m.odesilatele.map(x => '<tr><td>' + nm(x.mesic) + '</td><td>' + esc(x.kdo) + '</td><td class="n">' + x.pocet + '</td><td class="n">' + kc(x.celkem) + '</td><td class="n">' + kc(x.hotovost) +
+    (m.odesilatele.length ? '<h2>Podle odesílatelů</h2><table class="t"><tr><th>Měsíc</th><th>Odesílatel</th><th class="n">Dokladů</th><th class="n">Celkem</th><th class="n">Hotovost</th><th class="n">Kartou</th><th class="n">Schváleno</th><th class="n">Oznámeno</th></tr>' +
+      m.odesilatele.map(x => '<tr><td>' + nm(x.mesic) + '</td><td>' + esc(x.kdo) + '</td><td class="n">' + x.pocet + '</td><td class="n">' + kc(x.celkem) + '</td><td class="n">' + kc(x.hotovost) + '</td><td class="n">' + kc(x.karta || 0) +
         '</td><td class="n">' + kc(x.zkontrolovano) + '</td><td class="n">' + kc(x.oznameno) + '</td></tr>').join('') + '</table>' : '');
 }
 
