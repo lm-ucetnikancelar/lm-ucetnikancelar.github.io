@@ -160,12 +160,15 @@ function rozhoditDokladyUkazka_(sh) {
   const radky = rozsah.getValues();
   const nahodne = a => a[Math.floor(Math.random() * a.length)];
   const pocty = {};
+  const prirazeni = {};   // doklad → { o, osoba }; aplikace Doklady účetní bere odesílatele z listu Příjem
+  const prirad = doklad => prirazeni[doklad] = prirazeni[doklad] || (o => ({ o, osoba: o.osoby.length ? nahodne(o.osoby).jmeno : '' }))(nahodne(orgs));
   let pocet = 0;
   radky.forEach(r => {
-    if (!String(r[DK.DOKLAD - 1]).trim()) return;
-    const o = nahodne(orgs);
+    const doklad = String(r[DK.DOKLAD - 1]).trim();
+    if (!doklad) return;
+    const { o, osoba } = prirad(doklad);
     r[DK.KDO - 1] = o.jmeno;
-    r[DK.POSILA - 1] = o.osoby.length ? nahodne(o.osoby).jmeno : '';
+    r[DK.POSILA - 1] = osoba;
     const texty = String(r[DK.UPOZORNENI - 1] || '').split('; ').filter(Boolean);
     const zbyle = texty.filter(t => !/odběratel/i.test(t));
     if (zbyle.length !== texty.length) {
@@ -178,6 +181,19 @@ function rozhoditDokladyUkazka_(sh) {
     pocet++;
   });
   rozsah.setValues(radky);
+  const pr = ss.getSheetByName(LIST_PRIJEM);
+  if (pr && pr.getLastRow() > 1) {
+    const rp = pr.getRange(2, 1, pr.getLastRow() - 1, Math.max(pr.getLastColumn(), PR.POSILA));
+    const v = rp.getValues();
+    v.forEach(r => {
+      const doklad = String(r[PR.DOKLAD - 1]).trim();
+      if (!doklad) return;
+      const x = prirad(doklad);
+      r[PR.KDO - 1] = x.o.jmeno;
+      r[PR.POSILA - 1] = x.osoba;
+    });
+    rp.setValues(v);
+  }
   // počty dokladů u organizací
   const vse = sh.getRange(2, 1, sh.getLastRow() - 1, OD.POCET).getValues();
   vse.forEach((r, i) => {
