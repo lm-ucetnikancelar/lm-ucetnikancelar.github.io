@@ -90,34 +90,93 @@ function kontrolaAktualizace() {
 // Ponechá odesílatele (jejich odkazy dál fungují), nastavení, klíč Gemini a odkaz účetní.
 // ============================================================================
 function resetVse() {
+  const v = vynulujData_(false);
+  Logger.log('Hotovo. Do koše přesunuto souborů: ' + v.soubory + '. Listy vyprázdněny, další doklad bude D00001.');
+  Logger.log('Organizace, odesílatelé, jejich odkazy, klíč Gemini a odkaz účetní zůstaly.');
+}
+
+/**
+ * Vynulování pro ostrý provoz: doklady (soubory na Disku do koše) a listy Příjem, Doklady, Položky, Měsíce, Oznámení.
+ * vcetneOrganizaci = smaže i organizace a odesílatele (jejich odkazy přestanou fungovat) a zkratky.
+ * Zůstane vždy: klíč Gemini, odkaz účetní, odkaz Správy, složka pro doklady, max. velikost.
+ */
+function vynulujData_(vcetneOrganizaci) {
   const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
   const lock = LockService.getScriptLock();
   lock.waitLock(30 * 1000);
   try {
     let soubory = 0;
-    const vysyp = slozka => {
+    const vysyp = (slozka, smazatSlozky) => {
       const f = slozka.getFiles();
       while (f.hasNext()) { const x = f.next(); if (x.getId() !== ss.getId()) { x.setTrashed(true); soubory++; } }
       const s = slozka.getFolders();
-      while (s.hasNext()) vysyp(s.next());
+      while (s.hasNext()) { const p = s.next(); vysyp(p, smazatSlozky); if (smazatSlozky) p.setTrashed(true); }
     };
-    vysyp(korenovaSlozka_());
+    vysyp(korenovaSlozka_(), vcetneOrganizaci);
     ['Příjem', 'Doklady', 'Položky', 'Měsíce', 'Oznámení'].forEach(n => {
       const sh = ss.getSheetByName(n);
       if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getMaxColumns()).clearContent();
     });
     const od = ss.getSheetByName(LIST_ODESILATELE);
-    if (od && od.getLastRow() > 1) {
-      od.getRange(2, OD.POSLEDNI, od.getLastRow() - 1, 1).clearContent();
-      od.getRange(2, OD.POCET, od.getLastRow() - 1, 1).setValue(0);
-    }
     const props = PropertiesService.getScriptProperties();
+    if (od && od.getLastRow() > 1) {
+      if (vcetneOrganizaci) {
+        od.getRange(2, 1, od.getLastRow() - 1, od.getMaxColumns()).clearContent();
+        props.deleteProperty('ZKRATKY');
+      } else {
+        od.getRange(2, OD.POSLEDNI, od.getLastRow() - 1, 1).clearContent();
+        od.getRange(2, OD.POCET, od.getLastRow() - 1, 1).setValue(0);
+      }
+    }
     ['POSLEDNI_DOKLAD', 'AI_POSLEDNI_CHYBA'].forEach(k => props.deleteProperty(k));
-    Logger.log('Hotovo. Do koše přesunuto souborů: ' + soubory + '. Listy vyprázdněny, další doklad bude D00001.');
-    Logger.log('Odesílatelé, jejich odkazy, klíč Gemini a odkaz účetní zůstaly. Podsložky odesílatelů zůstaly (prázdné).');
+    return { soubory };
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * Ukázka: rozdělí existující doklady náhodně mezi organizace (s IČO, aktivní) a jejich osoby.
+ * Soubory na Disku zůstávají, kde jsou; mění se jen list Doklady (Odesílatel, Odeslal(a)).
+ * Upozornění na jiného odběratele se u přeřazených dokladů smažou (doklad byl původně jiné organizace).
+ */
+function rozhoditDokladyUkazka_(sh) {
+  const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+  const orgs = organizaceProUcetni_(sh).filter(o => o.aktivni && o.ico);
+  if (!orgs.length) throw new Error('Nejsou žádné aktivní organizace s IČO.');
+  const dk = ss.getSheetByName(LIST_DOKLADY);
+  if (!dk || dk.getLastRow() < 2) throw new Error('Zatím nejsou žádné doklady.');
+  const n = dk.getLastRow() - 1;
+  const rozsah = dk.getRange(2, 1, n, Math.max(dk.getLastColumn(), DK.POSILA));
+  const radky = rozsah.getValues();
+  const nahodne = a => a[Math.floor(Math.random() * a.length)];
+  const pocty = {};
+  let pocet = 0;
+  radky.forEach(r => {
+    if (!String(r[DK.DOKLAD - 1]).trim()) return;
+    const o = nahodne(orgs);
+    r[DK.KDO - 1] = o.jmeno;
+    r[DK.POSILA - 1] = o.osoby.length ? nahodne(o.osoby).jmeno : '';
+    const texty = String(r[DK.UPOZORNENI - 1] || '').split('; ').filter(Boolean);
+    const zbyle = texty.filter(t => !/odběratel/i.test(t));
+    if (zbyle.length !== texty.length) {
+      const z = Number(r[DK.ZAVAZNOST - 1]) || 0;
+      const bylaCervena = texty.some(t => /jiné IČO odběratele/.test(t));
+      r[DK.UPOZORNENI - 1] = zbyle.join('; ');
+      r[DK.ZAVAZNOST - 1] = !zbyle.length ? 0 : (z === 2 && bylaCervena && r[DK.KONTROLA - 1] !== 'Vráceno' ? 1 : z);
+    }
+    pocty[o.jmeno] = (pocty[o.jmeno] || 0) + 1;
+    pocet++;
+  });
+  rozsah.setValues(radky);
+  // počty dokladů u organizací
+  const vse = sh.getRange(2, 1, sh.getLastRow() - 1, OD.POCET).getValues();
+  vse.forEach((r, i) => {
+    const j = String(r[OD.JMENO - 1]).trim();
+    if (j && orgs.some(o => o.jmeno === j)) sh.getRange(i + 2, OD.POCET).setValue(pocty[j] || 0);
+  });
+  prepocitejMesice_(ss);
+  return pocet;
 }
 
 // ============================================================================
@@ -268,6 +327,15 @@ function apiSprava_(p) {
       if (!(mb >= 1 && mb <= 200)) throw new Error('Zadejte číslo 1–200.');
       props.setProperty('MAX_MB', String(mb));
       return prehled_(sh);
+    }
+    case 'sprava_ukazka_rozhodit': {
+      const pocet = rozhoditDokladyUkazka_(sh);
+      return Object.assign(prehled_(sh), { hlaska: 'Rozděleno dokladů: ' + pocet });
+    }
+    case 'sprava_vynulovat': {
+      if (String(p.potvrzeni || '').trim().toUpperCase() !== 'VYNULOVAT') throw new Error('Pro potvrzení napište do políčka slovo VYNULOVAT.');
+      const v = vynulujData_(p.vcetneOrganizaci === true);
+      return Object.assign(prehled_(sh), { hlaska: 'Vynulováno. Do koše přesunuto souborů: ' + v.soubory + '. Další doklad bude D00001.' });
     }
     default: throw new Error('Neznámá akce.');
   }

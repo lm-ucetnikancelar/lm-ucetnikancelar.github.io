@@ -12,6 +12,11 @@
   <link rel="stylesheet" href="styl.css">
   <title>Správa LM</title>
 <style>
+  .nulovani { border: 1px solid #f0b4ae; background: #fff6f5; border-radius: 10px; padding: 10px 12px; }
+  .zaskrt { display: flex; gap: 8px; align-items: center; font-size: .9rem; }
+  .zaskrt input { width: auto; margin: 0; }
+  .tlacitko.cervene { background: #c0392b; color: #fff; }
+  .tlacitko.cervene:disabled { opacity: .45; }
   .org { padding: 0; overflow: hidden; }
   .org-radek { display: flex; gap: 10px; align-items: center; padding: 9px 12px; cursor: pointer; user-select: none; }
   .org-radek:hover { background: #f6f7f9; }
@@ -101,6 +106,18 @@
       <div style="display:flex;gap:8px">
         <input type="number" id="maxMb" min="1" max="200">
         <button class="tlacitko vedlejsi male" id="ulozitMax" style="margin:0">Uložit</button>
+      </div>
+      <h2>Ukázka pro předvedení</h2>
+      <p class="rada">Rozdělí stávající doklady náhodně mezi organizace a jejich odesílatele (osoby), aby bylo v aplikaci Doklady účetní co ukázat. Soubory na Disku zůstanou, kde jsou. Lze opakovat.</p>
+      <button class="tlacitko vedlejsi" id="ukazkaRozhodit">🎲 Rozházet doklady mezi organizace a osoby</button>
+      <h2>Vynulovat pro ostrý provoz</h2>
+      <div class="nulovani">
+        <p class="rada" style="margin-top:0">Smaže <b>všechny doklady</b> (soubory na Disku jdou do koše, kde zůstanou 30 dní) a přehledy, odeslané e-maily i čísla dokladů (další bude D00001). Klíč Gemini, odkaz účetní a složka zůstanou.</p>
+        <label class="zaskrt"><input type="checkbox" id="nulovatOrg"> Smazat i organizace a odesílatele (jejich odkazy přestanou fungovat)</label>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <input type="text" id="nulovatPotvrzeni" placeholder="Pro potvrzení napište VYNULOVAT" autocomplete="off">
+          <button class="tlacitko cervene male" id="nulovat" style="margin:0" disabled>Vynulovat</button>
+        </div>
       </div>
       <h2>Jiná instalace</h2>
       <a class="tlacitko vedlejsi" href="sprava.html?prihlasit=1">Přihlásit se k jiné instalaci (adresa /exec + kód)</a>
@@ -203,6 +220,14 @@ if (!p.s || !p.a) {
     if (await volej('sprava_ai_klic', { klic: $('aiKlic').value.trim() }, ev.target)) { $('aiKlic').value = ''; toast('Klíč funguje, zpracování zapnuto'); }
   };
   $('aiZnovu').onclick = ev => volej('sprava_ai_znovu', {}, ev.target).then(ok => ok && toast('Zařazeno znovu ke zpracování'));
+  $('ukazkaRozhodit').onclick = async ev => {
+    if (await volej('sprava_ukazka_rozhodit', {}, ev.target)) toast(data.hlaska || 'Hotovo');
+  };
+  $('nulovatPotvrzeni').oninput = () => { $('nulovat').disabled = $('nulovatPotvrzeni').value.trim().toUpperCase() !== 'VYNULOVAT'; };
+  $('nulovat').onclick = async ev => {
+    const ok = await volej('sprava_vynulovat', { potvrzeni: $('nulovatPotvrzeni').value, vcetneOrganizaci: $('nulovatOrg').checked }, ev.target);
+    if (ok) { $('nulovatPotvrzeni').value = ''; $('nulovat').disabled = true; $('nulovatOrg').checked = false; toast(data.hlaska || 'Vynulováno'); zprava('ok', data.hlaska || 'Vynulováno'); }
+  };
   $('ulozitMax').onclick = async ev => { if (await volej('sprava_max', { mb: $('maxMb').value }, ev.target)) toast('Uloženo'); };
   $('ucetniPoslat').onclick = async () => {
     if (!data || !data.ucetni) return;
