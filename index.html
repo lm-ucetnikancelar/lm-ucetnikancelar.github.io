@@ -38,6 +38,8 @@
     </div>
     <p id="kdoInfo" class="kdo" hidden>👤 Posílá: <b id="kdoText"></b> · <a href="#" id="kdoZmenit">změnit</a></p>
 
+    <div id="cekaWifi" class="varovani" hidden>📶 Doklady čekají na Wi-Fi (máte zapnuté „Odesílat jen přes Wi-Fi“). Až budete na Wi-Fi, otevřete aplikaci a odešlou se samy.
+      <button type="button" class="tlacitko vedlejsi male" id="odeslatData" style="margin-top:8px">Odeslat teď přes mobilní data</button></div>
     <div id="nezavirat" class="varovani" hidden>⚠️ Nezavírejte aplikaci, dokud se vše neodešle. Mezitím můžete fotit další doklady.</div>
     <div id="fronta" class="fronta" hidden></div>
 
@@ -66,6 +68,8 @@
 
     <details class="plocha" id="plocha"></details>
 
+    <label class="prepinac" id="wifiBox" hidden><input type="checkbox" id="jenWifi"> 📶 Odesílat jen přes Wi-Fi (šetří mobilní data)</label>
+
     <p class="rada">Dlouhou účtenku nebo fakturu fotografujte po částech a odešlete až po poslední stránce.
       Celý doklad v záběru, rovně shora, dobré světlo, bez stínu a odlesku.</p>
   </div>
@@ -88,6 +92,13 @@ const doklady = [];          // odeslané doklady (fronta): {uid, stav, stranky,
 let poradi = 0, bezi = 0, primeOk = true, primeChyby = 0, overeno = null;
 let zmenaKdo = false, novyKdo = false, osoby = [], kdoVPameti = '';   // kdo posílá (osoba napárovaná ke škole)
 const KLIC_KDO = 'lenka-posila-' + p.k;
+// Jen přes Wi-Fi: telefon pozná Wi-Fi / mobilní data jen v Chrome na Androidu (iPhone to neumí → volba se nezobrazí)
+const sit = navigator.connection;
+const umiWifi = !!(sit && 'type' in sit);
+const KLIC_WIFI = 'lenka-jen-wifi';
+let jednouData = false;      // „Odeslat teď přes mobilní data“ (platí do příští Wi-Fi)
+function jenWifi() { try { return localStorage.getItem(KLIC_WIFI) === '1'; } catch (e) { return false; } }
+function cekaNaWifi() { return umiWifi && !jednouData && jenWifi() && sit.type === 'cellular'; }
 // Osobní odkaz z e-mailu (…&j=Jméno Příjmení): jméno se vyplní samo
 const jmenoZOdkazu = (new URLSearchParams(location.search || location.hash.replace(/^#/, '?')).get('j') || '').replace(/\s+/g, ' ').trim();
 if (p.k && jmenoZOdkazu && platneJmeno(jmenoZOdkazu)) { try { localStorage.setItem(KLIC_KDO, jmenoZOdkazu); } catch (e) { kdoVPameti = jmenoZOdkazu; } }
@@ -149,7 +160,14 @@ if (!p.s || !p.k) {
   document.getElementById('kdoNovy').addEventListener('click', () => {
     novyKdo = true; vykresli(); setTimeout(() => document.getElementById('kdoJmeno').focus(), 50);
   });
-  addEventListener('beforeunload', e => { if (cekajici()) { e.preventDefault(); e.returnValue = ''; } });
+  addEventListener('beforeunload', e => { if (cekajici() && !cekaNaWifi()) { e.preventDefault(); e.returnValue = ''; } });
+  if (umiWifi) {
+    const box = document.getElementById('wifiBox'), ch = document.getElementById('jenWifi');
+    box.hidden = false; ch.checked = jenWifi();
+    ch.onchange = () => { try { localStorage.setItem(KLIC_WIFI, ch.checked ? '1' : ''); } catch (e) { /* nevadí */ } pumpa(); };
+    sit.addEventListener('change', () => { if (sit.type !== 'cellular') jednouData = false; pumpa(); });
+    document.getElementById('odeslatData').onclick = () => { jednouData = true; pumpa(); };
+  }
   addEventListener('online', () => { vsechnyStranky().forEach(s => { if (s.stav === 'chyba' && !s.trvala) { s.stav = 'ceka'; s.pokus = 0; } }); pumpa(); });
 
   // Co se minule nestihlo
@@ -254,8 +272,8 @@ function dokladStranky(s) { return doklady.find(d => d.stranky.includes(s)) || k
 function cekajici() { return !!(doklady.some(d => d.stav === 'odeslat' || d.stav === 'chyba') || (koncept && koncept.stranky.some(s => s.stav !== 'ok'))); }
 
 function pumpa() {
-  // 1) nahrát stránky (nejdřív odeslané doklady, pak rozpracovaný)
-  for (const s of vsechnyStranky()) {
+  // 1) nahrát stránky (nejdřív odeslané doklady, pak rozpracovaný); s volbou „jen přes Wi-Fi“ na mobilních datech čekají
+  if (!cekaNaWifi()) for (const s of vsechnyStranky()) {
     if (bezi >= SOUBEZNE) break;
     if (s.stav !== 'ceka' || (s.dalsiPokus && Date.now() < s.dalsiPokus)) continue;
     nahrajStranku(s);
@@ -416,7 +434,9 @@ function vykresliHned() {
   f.innerHTML = '';
   const zbyva = doklady.filter(d => d.stav !== 'ok').length;
   const chyby = doklady.filter(d => d.stav === 'chyba').length;
-  document.getElementById('nezavirat').hidden = !cekajici();
+  const wifi = cekaNaWifi() && vsechnyStranky().some(s => s.stav === 'ceka');
+  document.getElementById('cekaWifi').hidden = !wifi;
+  document.getElementById('nezavirat').hidden = wifi || !cekajici();
   f.hidden = doklady.length === 0;
   f.classList.toggle('hotovo', doklady.length > 0 && zbyva === 0 && overeno !== null && overeno !== -2);
   if (!doklady.length) return;
