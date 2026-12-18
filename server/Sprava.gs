@@ -458,7 +458,7 @@ function posliOdkazOsobe_(sh, r, jmeno, email) {
   const li = t => '<li style="margin:4px 0">' + t + '</li>';
   const html = '<div style="font-family:Arial,sans-serif;color:#13253d;font-size:15px;line-height:1.5;max-width:600px">' +
     '<p>Dobrý den,</p>' +
-    '<p>Externí účetní Vás přidala jako odesílatele dokladů za <b>' + e(org) + '</b>. Účtenky a faktury jí budete posílat z telefonu: vyfotíte a odešlete.</p>' +
+    '<p>Externí účetní Vás přidala jako odesílatele dokladů za <b>' + e(org) + '</b>. Účtenky, faktury a smlouvy jí budete posílat z telefonu: vyfotíte a odešlete.</p>' +
     '<p style="margin:22px 0"><a href="' + e(odkaz) + '" style="background:#ba9344;color:#fff;text-decoration:none;padding:14px 22px;border-radius:10px;font-weight:bold;display:inline-block">📲 Otevřít a nainstalovat aplikaci Doklady LM</a></p>' +
     '<h3 style="margin:20px 0 6px">Poprvé (jen jednou)</h3><ol style="padding-left:20px;margin:0">' +
       li('Otevřete tento e-mail <b>v telefonu</b> a klepněte na tlačítko výše.') +
