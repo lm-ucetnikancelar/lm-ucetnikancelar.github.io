@@ -465,6 +465,10 @@ function posliOdkazOsobe_(sh, r, jmeno, email) {
       li('Kdyby se stránka otevřela uvnitř jiné aplikace (Gmail, Seznam…), stránka sama poradí, jak ji otevřít v <b>Chrome</b> (Android) nebo <b>Safari</b> (iPhone).') +
       li('Na stránce rozklikněte <b>📲 Přidat na plochu telefonu</b> a postupujte podle návodu. Potom aplikaci otevírejte z ikony <b>LM</b> na ploše.') +
       li('Vaše jméno <b>' + e(jmeno) + '</b> je už vyplněné.') + '</ol>' +
+    '<h3 style="margin:20px 0 6px">Aby šel doklad přečíst</h3><ul style="padding-left:20px;margin:0">' +
+      li('Celý doklad v záběru, všechny 4 rohy, rovně shora, dobré světlo bez stínu a odlesku.') +
+      li('Fakturu v PDF můžete poslat přímo jako PDF, ne jako fotku obrazovky.') +
+      li('Originál si nechte, dokud účetní nepotvrdí, že je vše v pořádku.') + '</ul>' +
     '<h3 style="margin:20px 0 6px">Jak poslat doklad</h3><ol style="padding-left:20px;margin:0">' +
       li('Klepněte na <b>📷 Vyfotit nový doklad</b>, nebo <b>🖼️ Vybrat z galerie nebo PDF</b>.') +
       li('Další list téže faktury, doklad z terminálu při placení kartou nebo další část dlouhé účtenky → <b>📷 Další stránka TOHOTO dokladu</b>.') +
@@ -473,10 +477,6 @@ function posliOdkazOsobe_(sh, r, jmeno, email) {
       li('Bez signálu nevadí: doklady zůstanou v telefonu a odešlou se samy, až aplikaci znovu otevřete.') + '</ol>' +
     '<h3 style="margin:20px 0 6px">Mobilní data</h3><p style="margin:0">Jedna fotka dokladu má zhruba 2–5 MB. Máte-li malý datový limit, posílejte doklady na Wi-Fi. ' +
       'Na telefonu s Androidem můžete dole v aplikaci zapnout <b>📶 Odesílat jen přes Wi-Fi</b>: doklady pak počkají a odešlou se, až budete na Wi-Fi a aplikaci otevřete.</p>' +
-    '<h3 style="margin:20px 0 6px">Aby šel doklad přečíst</h3><ul style="padding-left:20px;margin:0">' +
-      li('Celý doklad v záběru, všechny 4 rohy, rovně shora, dobré světlo bez stínu a odlesku.') +
-      li('Fakturu v PDF můžete poslat přímo jako PDF, ne jako fotku obrazovky.') +
-      li('Originál si nechte, dokud účetní nepotvrdí, že je vše v pořádku.') + '</ul>' +
     '<p style="margin-top:22px">Odkaz je určený výhradně pro Vaši osobu, dál ho prosím neposílejte. Kolega nebo kolegyně dostane vlastní od účetní.</p>' +
     '<p style="color:#666;font-size:12px;margin-top:26px">Zpráva je odeslána automaticky z aplikace Doklady LM. S dotazy se obraťte na účetní.</p></div>';
   const text = 'Dobrý den,\n\nExterní účetní Vás přidala jako odesílatele dokladů za ' + org + '.\n\nOtevřete v telefonu tento odkaz: ' + odkaz +
