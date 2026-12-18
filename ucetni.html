@@ -412,9 +412,12 @@ function radekDokladu(d, bezCasu) {
 
   el.innerHTML = '<div class="levo"><div class="r1">' + (bezCasu ? '' : '<span class="c">' + esc(d.cas) + '</span>') +
     '<span class="n">' + esc(d.doklad) + '</span>' + stitek +
-    '<span class="k">' + (zpracovano && z.dodavatel ? '<b>' + esc(z.dodavatel) + '</b> · ' : '') + esc(d.kdo) + (d.posila ? ' · 👤 ' + esc(d.posila) : '') + (d.stran > 1 ? ' · ' + d.stran + ' str.' : '') + '</span></div>' +
-    (zpracovano ? '<div class="r2">' + [z.datum ? 'ze dne ' + dt(z.datum) : '', z.splatnost && !naMiste(z.druh) ? 'splatnost ' + dt(z.splatnost) : '',
-      z.cislo ? 'č. ' + esc(z.cislo) : '', z.popis ? esc(z.popis) : '', z.uhrada ? esc(z.uhrada) : ''].filter(Boolean).join(' · ') + '</div>' : '') +
+    // Řádek 1: o faktuře (dodavatel, popis). Účetní jednotka je vidět nahoře – u dokladu jen při výběru „Všechny“; kdo poslal jen drobně v řádku 2.
+    '<span class="k">' + (zpracovano && z.dodavatel ? '<b>' + esc(z.dodavatel) + '</b>' : zpracovano ? '<b>Neznámý dodavatel</b>' : esc(d.nazev || '')) +
+      (zpracovano && z.popis ? ' · ' + esc(z.popis) : '') + (d.stran > 1 ? ' · ' + d.stran + ' str.' : '') + '</span></div>' +
+    '<div class="r2">' + [zpracovano && z.datum ? 'ze dne ' + dt(z.datum) : '', zpracovano && z.splatnost && !naMiste(z.druh) ? 'splatnost ' + dt(z.splatnost) : '',
+      zpracovano && z.cislo ? 'č. ' + esc(z.cislo) : '', zpracovano && z.vs && z.vs !== z.cislo ? 'VS ' + esc(z.vs) : '', zpracovano && z.ico ? 'IČO ' + esc(z.ico) : '',
+      zpracovano && z.uhrada ? esc(z.uhrada) : '', jednotka() ? '' : esc(d.kdo), d.posila ? 'poslal(a) ' + esc(d.posila) : ''].filter(Boolean).join(' · ') + '</div>' +
     (d.pozn ? '<div class="r2">💬 ' + esc(d.pozn) + '</div>' : '') +
     (z && z.upozorneni && !zauctovano ? (z.zavaznost ? '<div class="up">⚠️ ' : '<div class="r2">ℹ️ ') + esc(z.upozorneni) + '</div>' : '') +
     (z && z.poznUcetni ? '<div class="r2">📝 ' + esc(z.poznUcetni) + '</div>' : '') +
