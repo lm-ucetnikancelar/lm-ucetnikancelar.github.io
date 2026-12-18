@@ -6,7 +6,7 @@
  *   2. Upravená kopie: oříznutí na samotný doklad a otočení na výšku (PDF), originál ve složce „originály“.
  *   3. List Doklady (jeden řádek = jeden doklad, částky vč. DPH), barevné upozornění na problémy,
  *      list Položky, list Měsíce (součty) a kontrola duplicit.
- *   4. Hotovostní doklady: účetní označí „Zkontrolováno“ → odesílatel dostane e-mail, že může proplatit
+ *   4. Hotovost a platby kartou se jen zaúčtují; faktury/předpisy účetní schválí → odesílatel dostane e-mail, že může proplatit
  *      (s historií dříve potvrzených dokladů). Každé odeslání se zapíše do listu Oznámení.
  *
  * Spouští se samo (časovače založí uložení klíče ve Správě):
@@ -31,7 +31,9 @@ const DK_HLAVICKA = ['Doklad', 'Přijato', 'Odesílatel', 'Druh', 'Datum dokladu
   'Zkontrolováno dne', 'Oznámeno odesílateli', 'Soubor (upravený)', 'Originál', 'Poznámka odesílatele',
   'Poznámka účetní', 'Stav zpracování', 'Pokusy', 'Závažnost', 'Zaúčtováno', 'Otisk souboru', 'Není duplicita',
   'Odběratel na dokladu', 'IČO odběratele', 'Odeslal(a)'];
-const DRUHY = { hotovost: 'Hotovost', faktura: 'Faktura', predpis: 'Předpis', jine: 'Jiné' };
+const DRUHY = { hotovost: 'Hotovost', karta: 'Platba kartou', faktura: 'Faktura', predpis: 'Předpis', jine: 'Jiné' };
+/** Zaplaceno na místě (hotově nebo kartou): neschvaluje se, jen zaúčtuje. */
+const naMiste_ = druh => druh === 'hotovost' || druh === 'karta';
 const UHRADY = { hotove: 'Hotově', kartou: 'Kartou', prevodem: 'Převodem', neuvedeno: '' };
 const CITELNOST = { dobra: 'Dobrá', zhorsena: 'Zhoršená', spatna: 'Špatná' };
 
@@ -200,6 +202,9 @@ async function zpracujDoklad_(ss, dk, radek, data, klic) {
   }
 
   const v = rozpoznejDoklad_(vstup, klic);
+  // Druh a způsob úhrady musí souhlasit (paragon placený kartou = Platba kartou)
+  if (v.druh === 'hotovost' && v.uhrada === 'kartou') v.druh = 'karta';
+  if (v.druh === 'karta' && (!v.uhrada || v.uhrada === 'neuvedeno' || v.uhrada === 'hotove')) v.uhrada = 'kartou';
   v.otisk = otiskSouboru_(id);
   r[DK.OTISK - 1] = v.otisk;
   const kontroly = kontrolaDokladu_(v, data, radek - 2, organizaceOdesilatele_(ss, r[DK.KDO - 1]));
@@ -273,7 +278,9 @@ const AI_POKYN = [
   'Jsi asistent účetní české školy. Soubor obsahuje jeden účetní doklad (může mít víc stránek).',
   'Vytěž z něj údaje. Nic si nevymýšlej: co na dokladu není nebo nejde přečíst, vrať jako prázdný text nebo null.',
   'Všechny částky jsou včetně DPH (DPH se nerozlišuje). Čísla piš jako čísla s desetinnou tečkou.',
-  'druh: "hotovost" = paragon, účtenka, pokladní doklad nebo jiný doklad o zaplacení na místě (hotově i kartou), který odesílatel zaplatil a chce proplatit;',
+  'druh: "hotovost" = paragon, účtenka nebo pokladní doklad zaplacený na místě HOTOVĚ;',
+  '"karta" = paragon, účtenka nebo doklad zaplacený PLATEBNÍ KARTOU (na dokladu je např. „platba kartou“, „karta“, VISA, Mastercard, Maestro, maskované číslo karty ****1234, výpis z terminálu, Apple/Google Pay, online platba kartou);',
+  'když z paragonu nejde poznat, jak se platilo, zvol "hotovost";',
   '"faktura" = faktura nebo zálohová faktura k úhradě převodem; "predpis" = platební předpis, výzva k platbě, rozpis záloh, platební kalendář;',
   '"jine" = cokoli jiného (dobropis, výpis, potvrzení, smlouva bez platby).',
   'datum = datum vystavení / uskutečnění plnění, splatnost = datum splatnosti, obojí ve formátu RRRR-MM-DD.',
@@ -298,7 +305,7 @@ const AI_POKYN = [
 const AI_SCHEMA = {
   type: 'OBJECT',
   properties: {
-    druh: { type: 'STRING', enum: ['hotovost', 'faktura', 'predpis', 'jine'] },
+    druh: { type: 'STRING', enum: ['hotovost', 'karta', 'faktura', 'predpis', 'jine'] },
     datum: { type: 'STRING' }, splatnost: { type: 'STRING' }, dodavatel: { type: 'STRING' }, ico: { type: 'STRING' },
     dodavatel_adresa: { type: 'STRING' }, dodavatel_dic: { type: 'STRING' },
     odberatel: { type: 'STRING' }, odberatel_ico: { type: 'STRING' }, odberatel_adresa: { type: 'STRING' },
@@ -404,7 +411,7 @@ function kontrolaDokladu_(v, data, index, org) {
   }
   if (v.druh === 'jine' && v.smlouva !== true) oranzova('Nezařazený druh dokladu');
   kontrolaNalezitosti_(v, org, cervena, oranzova);
-  if (v.druh !== 'hotovost' && v.splatnost) {
+  if (!naMiste_(v.druh) && v.splatnost) {
     const s = datumZTextu_(v.splatnost);
     if (s && s.getTime() < Date.now() - 864e5) oranzova('Po splatnosti');
   }
@@ -417,7 +424,7 @@ function kontrolaDokladu_(v, data, index, org) {
 }
 
 // ============================================================================
-// NÁLEŽITOSTI DOKLADU (faktura, předpis, smlouva; hotovost nad 10 000 Kč)
+// NÁLEŽITOSTI DOKLADU (faktura, předpis, smlouva; hotovost a karta nad 10 000 Kč)
 // Odběratel se porovnává s organizací odesílatele (Správa → odesílatel → Více… → Organizace).
 // Jiné IČO odběratele = červená (doklad je na jinou organizaci), ostatní nedostatky oranžově.
 // ============================================================================
@@ -677,18 +684,18 @@ function prepocitejMesice_(ss) {
   let sh = ss.getSheetByName(LIST_MESICE);
   if (!sh) sh = ss.insertSheet(LIST_MESICE);
   sh.clear();
-  const h1 = ['Měsíc', 'Dokladů', 'Hotovost', 'Faktury', 'Předpisy', 'Jiné', 'Celkem vč. DPH', 'Hotovost ke kontrole', 'Problémových'];
-  const r1 = souhrn.mesice.map(m => [m.mesic, m.pocet, m.hotovost, m.faktura, m.predpis, m.jine, m.celkem, m.kKontrole, m.problemu]);
+  const h1 = ['Měsíc', 'Dokladů', 'Hotovost', 'Platby kartou', 'Faktury', 'Předpisy', 'Jiné', 'Celkem vč. DPH', 'Ke schválení', 'Problémových'];
+  const r1 = souhrn.mesice.map(m => [m.mesic, m.pocet, m.hotovost, m.karta, m.faktura, m.predpis, m.jine, m.celkem, m.kKontrole, m.problemu]);
   sh.getRange(1, 1, 1, h1.length).setValues([h1]).setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff');
   if (r1.length) sh.getRange(2, 1, r1.length, h1.length).setValues(r1);
   const start = r1.length + 4;
-  const h2 = ['Měsíc', 'Odesílatel', 'Dokladů', 'Celkem vč. DPH', 'Hotovost', 'Hotovost zkontrolovaná', 'Hotovost oznámená'];
-  const r2 = souhrn.odesilatele.map(o => [o.mesic, o.kdo, o.pocet, o.celkem, o.hotovost, o.zkontrolovano, o.oznameno]);
+  const h2 = ['Měsíc', 'Odesílatel', 'Dokladů', 'Celkem vč. DPH', 'Hotovost', 'Platby kartou', 'Schváleno k proplacení', 'Oznámeno'];
+  const r2 = souhrn.odesilatele.map(o => [o.mesic, o.kdo, o.pocet, o.celkem, o.hotovost, o.karta, o.zkontrolovano, o.oznameno]);
   sh.getRange(start - 1, 1).setValue('Podle odesílatelů').setFontWeight('bold');
   sh.getRange(start, 1, 1, h2.length).setValues([h2]).setFontWeight('bold').setBackground('#13253d').setFontColor('#ffffff');
   if (r2.length) sh.getRange(start + 1, 1, r2.length, h2.length).setValues(r2);
-  sh.getRange('C2:G' + Math.max(2, r1.length + 1)).setNumberFormat('#,##0.00 "Kč"');
-  if (r2.length) sh.getRange(start + 1, 4, r2.length, 4).setNumberFormat('#,##0.00 "Kč"');
+  sh.getRange('C2:H' + Math.max(2, r1.length + 1)).setNumberFormat('#,##0.00 "Kč"');
+  if (r2.length) sh.getRange(start + 1, 4, r2.length, 5).setNumberFormat('#,##0.00 "Kč"');
   sh.setFrozenRows(1);
 }
 
@@ -705,15 +712,15 @@ function mesicniSouhrn_(ss) {
       const mesic = Utilities.formatDate(d, tz, 'yyyy-MM');
       const castka = typeof r[DK.CASTKA - 1] === 'number' && menaKod_(r[DK.MENA - 1]) === 'CZK' ? r[DK.CASTKA - 1] : 0;
       const druh = klicDruhu_(r[DK.DRUH - 1]);
-      const m = mesice[mesic] = mesice[mesic] || { mesic, pocet: 0, hotovost: 0, faktura: 0, predpis: 0, jine: 0, celkem: 0, kKontrole: 0, problemu: 0 };
+      const m = mesice[mesic] = mesice[mesic] || { mesic, pocet: 0, hotovost: 0, karta: 0, faktura: 0, predpis: 0, jine: 0, celkem: 0, kKontrole: 0, problemu: 0 };
       m.pocet++; m.celkem += castka;
       if (druh) m[druh] += castka;
-      if (druh !== 'hotovost' && !r[DK.KONTROLA - 1] && r[DK.STAV - 1] === 'Hotovo') m.kKontrole++;   // ke schválení
+      if (druh && !naMiste_(druh) && !r[DK.KONTROLA - 1] && r[DK.STAV - 1] === 'Hotovo') m.kKontrole++;   // ke schválení
       if (Number(r[DK.ZAVAZNOST - 1]) >= 1) m.problemu++;
       const k = mesic + '|' + r[DK.KDO - 1];
-      const o = odes[k] = odes[k] || { mesic, kdo: String(r[DK.KDO - 1]), pocet: 0, celkem: 0, hotovost: 0, zkontrolovano: 0, oznameno: 0 };
+      const o = odes[k] = odes[k] || { mesic, kdo: String(r[DK.KDO - 1]), pocet: 0, celkem: 0, hotovost: 0, karta: 0, zkontrolovano: 0, oznameno: 0 };
       o.pocet++; o.celkem += castka;
-      if (druh === 'hotovost') o.hotovost += castka;
+      if (naMiste_(druh)) o[druh] += castka;
       else {
         if (r[DK.KONTROLA - 1] === 'Zkontrolováno') o.zkontrolovano += castka;   // schváleno k proplacení
         if (r[DK.OZNAMENO - 1] && r[DK.KONTROLA - 1] === 'Zkontrolováno') o.oznameno += castka;
@@ -776,7 +783,7 @@ function opravDoklad_(p) {
   prepocitejMesice_(ss);
 }
 
-/** Pošle odesílatelům e-mail se zkontrolovanými, dosud neoznámenými hotovostními doklady. */
+/** Pošle odesílatelům e-mail se schválenými, dosud neoznámenými fakturami, předpisy a smlouvami. */
 function odeslatOznameni() {
   const lock = LockService.getScriptLock();
   lock.waitLock(30 * 1000);
@@ -793,8 +800,8 @@ function odeslatOznameni_() {
   const emaily = emailyOdesilatelu_(ss);
   const podle = {};
   data.forEach((r, i) => {
-    // Schvaluje se proplacení faktur, předpisů a smluv (ne hotovosti)
-    if (r[DK.KONTROLA - 1] !== 'Zkontrolováno' || r[DK.STAV - 1] !== 'Hotovo' || klicDruhu_(r[DK.DRUH - 1]) === 'hotovost') return;
+    // Schvaluje se proplacení faktur, předpisů a smluv (ne hotovosti ani plateb kartou)
+    if (r[DK.KONTROLA - 1] !== 'Zkontrolováno' || r[DK.STAV - 1] !== 'Hotovo' || naMiste_(klicDruhu_(r[DK.DRUH - 1]))) return;
     const kdo = String(r[DK.KDO - 1]);
     (podle[kdo] = podle[kdo] || { nove: [], historie: [] })[r[DK.OZNAMENO - 1] ? 'historie' : 'nove'].push(i);
   });
@@ -1184,7 +1191,7 @@ function smazatDuplicity_(doklady) {
 function migrace_(ss) {
   const props = PropertiesService.getScriptProperties();
   const verze = Number(props.getProperty('MIGRACE') || 0);
-  if (verze >= 2) return;
+  if (verze >= 3) return;
   const dk = pripravListDoklady_(ss);
   if (verze < 1 && dk.getLastRow() > 1) {
     const rozsah = dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length);
@@ -1206,6 +1213,17 @@ function migrace_(ss) {
     if (zmena) { rozsah.setValues(data); prepocitejMesice_(ss); }
   }
   props.setProperty('MIGRACE', '1');
-  kontrolaDuplicit_(ss);   // zpětná kontrola duplicit (i dokladů zpracovaných před novou kontrolou)
-  props.setProperty('MIGRACE', '2');
+  if (verze < 2) {
+    kontrolaDuplicit_(ss);   // zpětná kontrola duplicit (i dokladů zpracovaných před novou kontrolou)
+    props.setProperty('MIGRACE', '2');
+  }
+  // 3: nový druh „Platba kartou“ – dosavadní hotovostní doklady s úhradou Kartou se přeřadí
+  if (dk.getLastRow() > 1) {
+    const rozsah = dk.getRange(2, DK.DRUH, dk.getLastRow() - 1, DK.UHRADA - DK.DRUH + 1);
+    const hodnoty = rozsah.getValues();
+    let n = 0;
+    hodnoty.forEach(r => { if (r[0] === DRUHY.hotovost && r[DK.UHRADA - DK.DRUH] === UHRADY.kartou) { r[0] = DRUHY.karta; n++; } });
+    if (n) { rozsah.setValues(hodnoty); prepocitejMesice_(ss); }
+  }
+  props.setProperty('MIGRACE', '3');
 }
