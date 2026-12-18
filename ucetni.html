@@ -423,7 +423,7 @@ function radekDokladu(d, bezCasu) {
     '<div class="r2">' + [zpracovano && z.datum ? 'ze dne ' + dt(z.datum) : '', zpracovano && z.splatnost && !naMiste(z.druh) ? 'splatnost ' + dt(z.splatnost) : '',
       zpracovano && z.cislo ? 'č. ' + esc(z.cislo) : '', zpracovano && z.vs && z.vs !== z.cislo ? 'VS ' + esc(z.vs) : '', zpracovano && z.ico ? 'IČO ' + esc(z.ico) : '',
       zpracovano && z.uhrada ? esc(z.uhrada) : '', jednotka() ? '' : '<span title="' + esc(d.kdo) + '">' + esc(zkOrg(d.kdo)) + '</span>',
-      d.posila ? '👤 <span title="' + esc(d.posila) + '">' + esc(zkOsoba(d.posila)) + '</span>' : ''].filter(Boolean).join(' · ') + '</div>' +
+      d.posila ? '👤 <span title="' + esc(d.posila) + '">' + esc(zkOsoba(d.posila, d.kdo)) + '</span>' : ''].filter(Boolean).join(' · ') + '</div>' +
     (d.pozn ? '<div class="r2">💬 ' + esc(d.pozn) + '</div>' : '') +
     (z && z.upozorneni && !zauctovano ? (z.zavaznost ? '<div class="up">⚠️ ' : '<div class="r2">ℹ️ ') + esc(z.upozorneni) + '</div>' : '') +
     (z && z.poznUcetni ? '<div class="r2">📝 ' + esc(z.poznUcetni) + '</div>' : '') +
@@ -579,7 +579,13 @@ function jeClovek(o) {
 const jednotka = () => $('kdo').value;
 /** Zkratky, které si účetní nastaví v Odesílatelích (jinak plný název / jméno). */
 function zkOrg(jmeno) { const z = data.zkratky, o = (data.organizace || []).find(x => x.jmeno === jmeno); return (z && o && z.o[o.k]) || jmeno; }
-function zkOsoba(jmeno) { const z = data.zkratky; return (z && z.p[jmeno]) || jmeno; }
+/** Zkratka osoby patří osobě v konkrétní organizaci (stejné jméno v jiné organizaci = jiný člověk). */
+function zkOsoba(jmeno, orgJmeno) {
+  const z = data.zkratky, o = (data.organizace || []).find(x => x.jmeno === orgJmeno);
+  return (z && ((o && z.p[o.k + '|' + jmeno]) || (jedinecne(jmeno) && z.p[jmeno]))) || jmeno;
+}
+/** Starší zkratka uložená jen podle jména platí, jen když to jméno není ve dvou organizacích. */
+function jedinecne(jmeno) { return (data.organizace || []).filter(o => o.osoby.some(x => x.jmeno === jmeno)).length <= 1; }
 
 function vykresliMesice() {
   // Souhrny se počítají tady z dokladů, aby šly filtrovat podle účetní jednotky a sčítat po letech
@@ -642,7 +648,7 @@ function vykresliOdesilatele() {
       '<div style="font-size:.8rem;color:#666;margin:6px 0 2px">Odesílatelé za ' + esc(o.jmeno) + '</div>' +
       (o.osoby.length ? o.osoby.map((x, i) => '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:4px 0 4px 12px;border-bottom:1px solid #eee">' +
         '<span style="min-width:180px">👤 <b>' + esc(x.jmeno) + '</b>' + (x.email ? ' <small style="color:#666">· ' + esc(x.email) + '</small>' : ' <small style="color:#b3261e">· bez e-mailu</small>') + '</span>' +
-        zkPopis('p', x.jmeno, zk.p[x.jmeno]) + '<span style="flex:1"></span>' +
+        zkPopis('p', o.k + '|' + x.jmeno, zk.p[o.k + '|' + x.jmeno] || (jedinecne(x.jmeno) ? zk.p[x.jmeno] : '')) + '<span style="flex:1"></span>' +
         (x.email && o.aktivni ? '<button class="tlacitko vedlejsi male" style="margin:0" data-znovu="' + i + '">✉️ Poslat odkaz znovu</button>' : '') +
         '<button class="tlacitko vedlejsi male" style="margin:0;color:#b3261e" data-odebrat="' + i + '">✕ Odebrat</button></div>').join('')
         : '<p class="rada" style="margin:2px 0 2px 12px">Zatím nikdo.</p>') +
