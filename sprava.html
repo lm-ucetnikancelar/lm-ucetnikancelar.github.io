@@ -233,7 +233,9 @@ async function posli(text, predmet, email) {
 
 /** Záznam ze starší verze, kde řádek byl člověk (jméno a příjmení), ne organizace. */
 function jeStary(o) {
-  return !(o.osoby || []).length && /^\S+ \S+$/.test(o.jmeno) && !/^IČO /.test(o.jmeno) && !/škol|firma|s\.r\.o|a\.s\.|obec|město|spol/i.test(o.jmeno);
+  const nazev = o.org && o.org.nazev || '';
+  return !(o.osoby || []).length && /^\S+ \S+$/.test(o.jmeno) && !/^IČO /.test(o.jmeno) && !/škol|firma|s\.r\.o|a\.s\.|obec|město|spol|^(ZŠ|MŠ|SŠ|ZUŠ|ŠJ|DDM|ŠD)\s/i.test(o.jmeno) &&
+    !(nazev && nazev.toLowerCase() !== o.jmeno.toLowerCase() && /škol|organizace|s\.r\.o|a\.s\.|spol|obec|město|ústav|družstvo/i.test(nazev));
 }
 /** Organizace založená jen s IČO, které se nepovedlo přejmenovat podle ARES → přejmenovat. */
 /** Návrh krátkého názvu z ARES: „Základní škola a Mateřská škola Libotenice, příspěvková organizace“ → „ZŠ a MŠ Libotenice“. */

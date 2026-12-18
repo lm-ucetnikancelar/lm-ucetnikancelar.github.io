@@ -396,6 +396,18 @@ function apiUcetni_(p) {
       } finally { lock.releaseLock(); }
       break;
     }
+    case 'ucetni_zkratka': {
+      // Zkratky, které si účetní nastaví pro účetní jednotky (o, podle kódu) a osoby (p, podle jména) – jen pro zobrazení
+      const props = PropertiesService.getScriptProperties();
+      const zk = zkratky_();
+      const typ = p.typ === 'o' ? 'o' : 'p';
+      const klic = String(typ === 'o' ? p.k : p.jmeno || '').trim().slice(0, 80);
+      if (!klic) throw new Error('Chybí, čemu zkratka patří.');
+      const hodnota = String(p.zkratka || '').replace(/\s+/g, ' ').trim().slice(0, 15);
+      if (hodnota) zk[typ][klic] = hodnota; else delete zk[typ][klic];
+      props.setProperty('ZKRATKY', JSON.stringify(zk));
+      break;
+    }
     case 'ucetni_oznamit': {
       const v = odeslatOznameni();
       const data = prehledUcetni_();
@@ -433,8 +445,13 @@ function prehledUcetni_() {
   const sh = ss.getSheetByName(LIST_ODESILATELE);
   const emaily = emailyOdesilatelu_(ss);
   return { doklady, slozka, mesice: mesicniSouhrn_(ss), oznameni: historieOznameni_(ss), emaily: Object.keys(emaily),
-    ai: !!prop_('GEMINI_KLIC', true), tabulka: sh ? ss.getUrl() : '', organizace: organizaceProUcetni_(sh),
+    ai: !!prop_('GEMINI_KLIC', true), tabulka: sh ? ss.getUrl() : '', organizace: organizaceProUcetni_(sh), zkratky: zkratky_(),
     server: { duplicity: prop_('DUPLICITY_STAV', true) || '' } };
+}
+
+function zkratky_() {
+  try { const z = JSON.parse(PropertiesService.getScriptProperties().getProperty('ZKRATKY') || '{}'); return { o: z.o || {}, p: z.p || {} }; }
+  catch (e) { return { o: {}, p: {} }; }
 }
 
 /** Organizace a jejich odesílatelé pro aplikaci účetní (záložka Odesílatelé). */
