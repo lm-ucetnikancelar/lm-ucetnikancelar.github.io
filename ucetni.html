@@ -138,11 +138,11 @@
     </div>
     <div id="zprava"></div>
     <div class="zalozky">
-      <button data-zalozka="hotovost" class="aktivni">Hotovostní doklady</button>
-      <button data-zalozka="karta">Platby kartou</button>
-      <button data-zalozka="faktury">Faktury <span id="pocetKontrola"></span></button>
-      <button data-zalozka="zauctovane">Zaúčtované doklady</button>
-      <button data-zalozka="duplicity" id="zalDuplicity" hidden>Duplicity <span id="pocetDuplicit"></span></button>
+      <button data-zalozka="hotovost" class="aktivni">Hotovostní doklady <span data-pocet="hotovost"></span></button>
+      <button data-zalozka="karta">Platby kartou <span data-pocet="karta"></span></button>
+      <button data-zalozka="faktury">Faktury <span data-pocet="faktury"></span></button>
+      <button data-zalozka="zauctovane">Zaúčtované doklady <span data-pocet="zauctovane"></span></button>
+      <button data-zalozka="duplicity" id="zalDuplicity" hidden>Duplicity <span data-pocet="duplicity"></span></button>
       <button data-zalozka="mesice">Souhrny</button>
       <button data-zalozka="oznameni">Odeslané e-maily</button>
     </div>
@@ -337,7 +337,7 @@ function vRezimu(d, r) {
   return naMiste(r) ? z.druh === r : !naMiste(z.druh);
 }
 
-function filtruj() {
+function filtruj(rz) {
   const dnes = new Date(), f = n => String(n).padStart(2, '0');
   const iso = d => d.getFullYear() + '-' + f(d.getMonth() + 1) + '-' + f(d.getDate());
   const ob = $('obdobi').value, kdo = $('kdo').value, druh = $('druh').value;
@@ -350,7 +350,7 @@ function filtruj() {
     const den = (d.z && d.z.datum) || d.den;   // datum dokladu, jinak den přijetí
     if (den < od || den > doo) return false;
     if (kdo && d.kdo !== kdo) return false;
-    if (!vRezimu(d)) return false;
+    if (!vRezimu(d, rz)) return false;
     if (druh === 'vraceno' && !(d.z && d.z.vraceno)) return false;
     if (druh === 'problem' && !(d.z && d.z.zavaznost > 0)) return false;
     if (druh === 'ceka' && d.z && d.z.zpracovani === 'Hotovo') return false;
@@ -373,7 +373,8 @@ function vykresli() {
   $('souhrn').textContent = 'Dokladů: ' + vyber.length + ' · celkem ' + kc(celkem) + (hot ? ' · z toho hotovost ' + kc(hot) : '') + (kar ? ' · kartou ' + kc(kar) : '') + (probl ? ' · ⚠️ problémových: ' + probl : '');
   const dupl = data.doklady.filter(d => d.z && d.z.zpracovani === 'Duplicita');
   $('zalDuplicity').hidden = !dupl.length && rezim !== 'duplicity';
-  $('pocetDuplicit').textContent = dupl.length ? '(' + dupl.length + ')' : '';
+  // Počty u záložek: stejný výběr jako seznam (účetní jednotka, období, druh, hledání)
+  document.querySelectorAll('[data-pocet]').forEach(el => { const n = filtruj(el.dataset.pocet).length; el.textContent = n ? '(' + n + ')' : ''; });
   $('smazatVse').hidden = rezim !== 'duplicity' || !vyber.length;
   if (data.ai === false) $('souhrn').textContent += ' · rozpoznávání dokladů zatím není zapnuté';
 
@@ -498,8 +499,6 @@ function formularUpravy(d) {
 
 function vykresliKontrolu() {
   const fakt = data.doklady.filter(d => d.z && d.z.zpracovani === 'Hotovo' && !naMiste(d.z.druh) && !d.z.vraceno);
-  const ceka = fakt.filter(d => !d.z.kontrola);
-  $('pocetKontrola').textContent = ceka.length ? '(' + ceka.length + ')' : '';
   const neozn = fakt.filter(d => d.z.kontrola && !d.z.oznameno);
   const emaily = new Set(data.emaily || []);
   const podle = {};
