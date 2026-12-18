@@ -107,9 +107,6 @@
         <input type="number" id="maxMb" min="1" max="200">
         <button class="tlacitko vedlejsi male" id="ulozitMax" style="margin:0">Uložit</button>
       </div>
-      <h2>Ukázka pro předvedení</h2>
-      <p class="rada">Rozdělí stávající doklady náhodně mezi organizace a jejich odesílatele (osoby), aby bylo v aplikaci Doklady účetní co ukázat. Soubory na Disku zůstanou, kde jsou. Lze opakovat.</p>
-      <button class="tlacitko vedlejsi" id="ukazkaRozhodit">🎲 Rozházet doklady mezi organizace a osoby</button>
       <h2>Vynulovat pro ostrý provoz</h2>
       <div class="nulovani">
         <p class="rada" style="margin-top:0">Smaže <b>všechny doklady</b> (soubory na Disku jdou do koše, kde zůstanou 30 dní) a přehledy, odeslané e-maily i čísla dokladů (další bude D00001). Klíč Gemini, odkaz účetní a složka zůstanou.</p>
@@ -220,9 +217,6 @@ if (!p.s || !p.a) {
     if (await volej('sprava_ai_klic', { klic: $('aiKlic').value.trim() }, ev.target)) { $('aiKlic').value = ''; toast('Klíč funguje, zpracování zapnuto'); }
   };
   $('aiZnovu').onclick = ev => volej('sprava_ai_znovu', {}, ev.target).then(ok => ok && toast('Zařazeno znovu ke zpracování'));
-  $('ukazkaRozhodit').onclick = async ev => {
-    if (await volej('sprava_ukazka_rozhodit', {}, ev.target)) toast(data.hlaska || 'Hotovo');
-  };
   $('nulovatPotvrzeni').oninput = () => { $('nulovat').disabled = $('nulovatPotvrzeni').value.trim().toUpperCase() !== 'VYNULOVAT'; };
   $('nulovat').onclick = async ev => {
     const ok = await volej('sprava_vynulovat', { potvrzeni: $('nulovatPotvrzeni').value, vcetneOrganizaci: $('nulovatOrg').checked }, ev.target);
