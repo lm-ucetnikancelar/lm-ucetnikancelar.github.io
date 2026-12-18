@@ -443,7 +443,7 @@ function organizaceProUcetni_(sh) {
   return sh.getRange(2, 1, sh.getLastRow() - 1, OD_HLAVICKA.length).getValues()
     .filter(r => String(r[OD.JMENO - 1]).trim() && r[OD.KOD - 1])
     .map(r => ({ k: r[OD.KOD - 1], jmeno: String(r[OD.JMENO - 1]).trim(), aktivni: r[OD.AKTIVNI - 1] === true,
-      osoby: nactiOsobyZTextu_(r[OD.OSOBY - 1]) }))
+      ico: String(r[OD.ORG_ICO - 1] || ''), nazev: String(r[OD.ORG_NAZEV - 1] || ''), osoby: nactiOsobyZTextu_(r[OD.OSOBY - 1]) }))
     .sort((a, b) => a.jmeno.localeCompare(b.jmeno, 'cs'));
 }
 
