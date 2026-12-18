@@ -39,7 +39,8 @@
     .dok .info-zauc { font-size: .78rem; color: #13253d; background: #eef1f5; border-radius: 7px; padding: 3px 8px; white-space: nowrap; }
     .dok .uprava { grid-column: 1 / -1; cursor: default; }
     .karta { position: relative; padding: 14px 20px; }
-    .karta > .logo { width: 96px; margin-bottom: 6px; }
+    .hlavicka { position: relative; margin: -14px -20px 14px; padding: 14px 20px 10px; background: #eef1f5; border-bottom: 1px solid #d6dce4; }
+    .hlavicka > .logo { width: 96px; margin: 0 auto; }
     .horni h1 { font-size: 1.1rem; font-weight: 600; margin: 0; }
     .horni .male { padding: 5px 10px; font-size: .82rem; margin: 0 0 0 4px; border-radius: 7px; }
     .horni .tlacitko.hlavni.male { background: #fff; color: var(--modra); border: 1px solid #c9d1da; }
@@ -119,13 +120,14 @@
 </head>
 <body>
 <div class="karta">
+  <header class="hlavicka">
   <img class="logo" src="logo.png" alt="LM účetní kancelář">
   <button type="button" class="odesBtn" id="odesBtn" title="Nastavení: odesílatelé a zkratky">⚙️ Nastavení</button>
   <div class="jednotka" id="jednotkaBox" hidden>
     <label for="kdo">Účetní jednotka</label>
     <select id="kdo"><option value="">Všechny</option></select>
-    <span class="info" id="jednotkaInfo"></span>
   </div>
+  </header>
   <div id="bezOdkazu" hidden><h1>Chybí odkaz</h1><p>Otevřete odkaz, který vám poslal správce.</p></div>
 
   <div id="aplikace" hidden>
@@ -567,8 +569,7 @@ function vykresliJednotku() {
   sel.classList.toggle('vybrana', !!platny);
   sel.innerHTML = '<option value="">Všechny</option>' + jmena.map(j => '<option' + (j === platny ? ' selected' : '') + '>' + esc(j) + '</option>').join('');
   const o = org.find(x => x.jmeno === platny);
-  $('jednotkaInfo').textContent = o && o.ico ? 'IČO ' + o.ico : '';
-  $('jednotkaInfo').title = sel.title = o && o.nazev ? o.nazev : '';
+  sel.title = o && o.nazev ? o.nazev : '';
 }
 /** Záznam ze starší verze, kde řádek byl člověk (jméno a příjmení), ne organizace (stejné pravidlo jako ve Správě). */
 function jeClovek(o) {
