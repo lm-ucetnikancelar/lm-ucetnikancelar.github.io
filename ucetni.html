@@ -630,7 +630,7 @@ function vykresliOdesilatele() {
     const r = rozepsano[o.k] || {};
     const zk = data.zkratky || { o: {}, p: {} };
     const zkPole = (typ, klic, hodnota) => '<input type="text" data-zk="' + typ + '" data-klic="' + esc(klic) + '" value="' + esc(hodnota || '') + '" maxlength="15" placeholder="zkratka" title="Zkratka, která se ukáže u dokladů" style="width:90px;padding:4px 6px;border:1px solid #d0d7de;border-radius:6px;font:inherit;font-size:.82rem">';
-    s.innerHTML = '<h3>' + esc(o.jmeno) + (data.zkratky ? ' <span style="font-weight:400;font-size:.82rem;color:#666">zkratka ' + zkPole('o', o.k, zk.o[o.k]) + '</span>' : '') + (o.aktivni ? '' : ' <small style="color:#b3261e">vypnutá – posílání nefunguje, napište správci</small>') + '</h3>' +
+    s.innerHTML = '<h3><span style="display:flex;gap:8px;align-items:center">' + (data.zkratky ? zkPole('o', o.k, zk.o[o.k]) : '') + esc(o.jmeno) + '</span>' + (o.aktivni ? '' : ' <small style="color:#b3261e">vypnutá – posílání nefunguje, napište správci</small>') + '</h3>' +
       (o.osoby.length ? o.osoby.map((x, i) => '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid #eee">' +
         (data.zkratky ? zkPole('p', x.jmeno, zk.p[x.jmeno]) : '') +
         '<span style="flex:1;min-width:180px">👤 <b>' + esc(x.jmeno) + '</b>' + (x.email ? ' <small style="color:#666">· ' + esc(x.email) + '</small>' : ' <small style="color:#b3261e">· bez e-mailu</small>') + '</span>' +
