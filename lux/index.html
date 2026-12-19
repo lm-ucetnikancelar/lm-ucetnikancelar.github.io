@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#13253d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Doklady LUX">
+  <link rel="apple-touch-icon" href="ikona-180.png">
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="styl.css">
+  <title>Doklady LUX</title>
+</head>
+<body>
+<div class="karta">
+  <img class="logo" src="logo.png" alt="LUX Koupelny">
+
+  <div id="bezOdkazu" hidden>
+    <h1>Chybí osobní odkaz</h1>
+    <p>Otevřete odkaz, který vám poslala účetní.</p>
+  </div>
+
+  <div id="aplikace" hidden>
+    <h1 class="hlavicka">Odeslání dokladu · <span id="jmeno">…</span></h1>
+
+    <!-- Kdo posílá: povinné jméno a příjmení, telefon si ho pamatuje (odkaz může použít i zástup) -->
+    <div id="kdoZadat" hidden style="margin-bottom:14px">
+      <p style="margin:0 0 8px"><b>Kdo posílá?</b> <span id="kdoPokyn">Vyberte své jméno</span> (stačí jednou, telefon si ho zapamatuje).</p>
+      <div id="kdoSeznam"></div>
+      <button class="tlacitko vedlejsi" id="kdoNovy" hidden>➕ Jsem nový odesílatel</button>
+      <div id="kdoNovyBox">
+        <label for="kdoJmeno">Napište své jméno a příjmení:</label>
+        <input type="text" id="kdoJmeno" autocomplete="name" autocapitalize="words" placeholder="Jméno Příjmení" style="margin-top:6px">
+        <input type="text" id="kdoEmail" inputmode="email" autocomplete="email" placeholder="E-mail pro oznámení od účetní (nepovinné)" style="margin-top:6px">
+        <button class="tlacitko hlavni" id="kdoUlozit">Pokračovat</button>
+      </div>
+    </div>
+    <p id="kdoInfo" class="kdo" hidden>👤 Posílá: <b id="kdoText"></b> · <a href="#" id="kdoZmenit">změnit</a></p>
+
+    <div id="cekaWifi" class="varovani" hidden>📶 Doklady čekají na Wi-Fi (máte zapnuté „Odesílat jen přes Wi-Fi“). Až budete na Wi-Fi, otevřete aplikaci a odešlou se samy.
+      <button type="button" class="tlacitko vedlejsi male" id="odeslatData" style="margin-top:8px">Odeslat teď přes mobilní data</button></div>
+    <div id="nezavirat" class="varovani" hidden>⚠️ Nezavírejte aplikaci, dokud se vše neodešle. Mezitím můžete fotit další doklady.</div>
+    <div id="fronta" class="fronta" hidden></div>
+
+    <input type="file" id="foto" accept="image/*" capture="environment">
+    <input type="file" id="soubory" accept="image/*,application/pdf" multiple>
+
+    <div id="zacatek">
+      <label class="tlacitko hlavni" for="foto">📷 Vyfotit nový doklad</label>
+      <label class="tlacitko vedlejsi" for="soubory">🖼️ Vybrat z galerie nebo PDF</label>
+    </div>
+
+    <div id="rozpracovano" hidden>
+      <div class="stranky" id="stranky"></div>
+      <!-- Barvy: modrá = stejný doklad, zelená = odeslat a pokračovat, oranžová = odeslat a skončit -->
+      <label class="tlacitko velke b-stranka" for="foto">📷 Další stránka TOHOTO dokladu</label>
+      <label class="tlacitko velke b-dalsi" for="foto" id="odeslatDalsi">✅ Odeslat a vyfotit další doklad</label>
+      <button class="tlacitko velke b-konec" id="odeslat">🏁 Odeslat a ukončit</button>
+      <label class="tlacitko odkaz galerie" for="soubory">přidat stránku tohoto dokladu z galerie</label>
+      <div class="pozn-radek">
+        <textarea id="poznamka" placeholder="Poznámka (nepovinné)"></textarea>
+        <button class="tlacitko vedlejsi" id="zahodit">✕ Zrušit doklad</button>
+      </div>
+    </div>
+
+    <div id="zprava"></div>
+
+    <details class="plocha" id="plocha"></details>
+
+    <label class="prepinac" id="wifiBox" hidden><input type="checkbox" id="jenWifi"> 📶 Odesílat jen přes Wi-Fi (šetří mobilní data)</label>
+
+    <p class="rada">Dlouhou účtenku nebo fakturu fotografujte po částech a odešlete až po poslední stránce.
+      Celý doklad v záběru, rovně shora, dobré světlo, bez stínu a odlesku.</p>
+  </div>
+</div>
+
+<script src="spolecne.js"></script>
+<script>
+'use strict';
+/*
+ * Odesílání: každá stránka se začne nahrávat hned po vyfocení, PŘÍMO na Disk účetní.
+ * Telefon fotky nijak neupravuje. Rozpracované i neodeslané doklady se drží v úložišti
+ * prohlížeče (IndexedDB), dokud server nepotvrdí jejich uložení, pak se smažou.
+ */
+const p = parametry('lux-odesilatel');
+const SOUBEZNE = 2;          // kolik stránek se nahrává najednou
+const MAX_POKUSU = 6;
+let maxMb = 25;
+let koncept = null;          // rozpracovaný doklad
+const doklady = [];          // odeslané doklady (fronta): {uid, stav, stranky, poznamka, cislo, text, nazev}
+let poradi = 0, bezi = 0, primeOk = true, primeChyby = 0, overeno = null;
+let zmenaKdo = false, novyKdo = false, osoby = [], kdoVPameti = '';   // kdo posílá (osoba napárovaná ke škole)
+const KLIC_KDO = 'lux-posila-' + p.k;
+// Jen přes Wi-Fi: telefon pozná Wi-Fi / mobilní data jen v Chrome na Androidu (iPhone to neumí → volba se nezobrazí)
+const sit = navigator.connection;
+const umiWifi = !!(sit && 'type' in sit);
+const KLIC_WIFI = 'lux-jen-wifi';
+let jednouData = false;      // „Odeslat teď přes mobilní data“ (platí do příští Wi-Fi)
+function jenWifi() { try { return localStorage.getItem(KLIC_WIFI) === '1'; } catch (e) { return false; } }
+function cekaNaWifi() { return umiWifi && !jednouData && jenWifi() && sit.type === 'cellular'; }
+// Osobní odkaz z e-mailu (…&j=Jméno Příjmení): jméno se vyplní samo
+const jmenoZOdkazu = (new URLSearchParams(location.search || location.hash.replace(/^#/, '?')).get('j') || '').replace(/\s+/g, ' ').trim();
+if (p.k && jmenoZOdkazu && platneJmeno(jmenoZOdkazu)) { try { localStorage.setItem(KLIC_KDO, jmenoZOdkazu); } catch (e) { kdoVPameti = jmenoZOdkazu; } }
+
+// ---------------------------------------------------------------- úschova
+const uschova = (() => {
+  let db = null;
+  const otevri = () => db || (db = new Promise((ok, chyba) => {
+    const r = indexedDB.open('lux', 2);
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('doklady')) r.result.createObjectStore('doklady', { keyPath: 'uid' }); };
+    r.onsuccess = () => ok(r.result); r.onerror = () => chyba(r.error);
+  }));
+  const tx = async (rezim, f) => {
+    const d = await otevri();
+    return new Promise((ok, chyba) => {
+      const t = d.transaction('doklady', rezim); const r = f(t.objectStore('doklady'));
+      t.oncomplete = () => ok(r && r.result); t.onerror = () => chyba(t.error);
+    });
+  };
+  const tise = f => f().catch(() => null);
+  const data = d => ({ uid: d.uid, k: p.k, stav: d.stav, poznamka: d.poznamka || '', posila: d.posila || '', vytvoreno: d.vytvoreno,
+    stranky: d.stranky.map(s => ({ uid: s.uid, file: s.file, nazev: s.nazev, typ: s.typ, velikost: s.velikost, fileId: s.fileId || '' })) });
+  return {
+    uloz: d => tise(() => tx('readwrite', s => s.put(data(d)))),
+    smaz: uid => tise(() => tx('readwrite', s => s.delete(uid))),
+    vse: () => tise(() => tx('readonly', s => s.getAll())).then(x => x || []),
+  };
+})();
+
+const noveUid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12));
+
+// ---------------------------------------------------------------- start
+if (!p.s || !p.k) {
+  document.getElementById('bezOdkazu').hidden = false;
+} else {
+  document.getElementById('aplikace').hidden = false;
+  pripojManifest('manifest.webmanifest');
+  const info = JSON.parse(localStorage.getItem('lux-info') || '{}');
+  if (info.k === p.k) { document.getElementById('jmeno').textContent = info.jmeno; maxMb = info.maxMb || maxMb; osoby = info.osoby || []; }
+  api(p, { akce: 'odesilatel', k: p.k }).then(d => {
+    document.getElementById('jmeno').textContent = d.jmeno; maxMb = d.maxMb; osoby = d.osoby || []; vykresli();
+    localStorage.setItem('lux-info', JSON.stringify({ k: p.k, jmeno: d.jmeno, maxMb: d.maxMb, osoby }));
+  }).catch(e => { if (e.trvala) zprava('chyba', e.message); });
+
+  const odkaz = location.origin + location.pathname + '?s=' + p.s + (p.d ? '&d=' + p.d : '') + '&k=' + p.k +
+    (jmenoZOdkazu ? '&j=' + encodeURIComponent(jmenoZOdkazu) : '');
+  if (!location.search && history.replaceState) history.replaceState(null, '', odkaz);   // iPhone uloží na plochu adresu i s kódem
+  navodPlocha(document.getElementById('plocha'), odkaz, 'lux-plocha-skryt');
+
+  document.getElementById('foto').addEventListener('change', pridej);
+  document.getElementById('soubory').addEventListener('change', pridej);
+  document.getElementById('odeslat').addEventListener('click', odesli);
+  // Odeslat a rovnou otevřít fotoaparát pro další doklad (label otevře fotoaparát sám)
+  document.getElementById('odeslatDalsi').addEventListener('click', odesli);
+  document.getElementById('zahodit').addEventListener('click', zahodit);
+  document.getElementById('kdoUlozit').addEventListener('click', ulozKdo);
+  document.getElementById('kdoJmeno').addEventListener('keydown', e => { if (e.key === 'Enter') ulozKdo(); });
+  document.getElementById('kdoZmenit').addEventListener('click', e => { e.preventDefault(); zmenaKdo = true; novyKdo = false; vykresli(); });
+  document.getElementById('kdoNovy').addEventListener('click', () => {
+    novyKdo = true; vykresli(); setTimeout(() => document.getElementById('kdoJmeno').focus(), 50);
+  });
+  addEventListener('beforeunload', e => { if (cekajici() && !cekaNaWifi()) { e.preventDefault(); e.returnValue = ''; } });
+  if (umiWifi) {
+    const box = document.getElementById('wifiBox'), ch = document.getElementById('jenWifi');
+    box.hidden = false; ch.checked = jenWifi();
+    ch.onchange = () => { try { localStorage.setItem(KLIC_WIFI, ch.checked ? '1' : ''); } catch (e) { /* nevadí */ } pumpa(); };
+    sit.addEventListener('change', () => { if (sit.type !== 'cellular') jednouData = false; pumpa(); });
+    document.getElementById('odeslatData').onclick = () => { jednouData = true; pumpa(); };
+  }
+  addEventListener('online', () => { vsechnyStranky().forEach(s => { if (s.stav === 'chyba' && !s.trvala) { s.stav = 'ceka'; s.pokus = 0; } }); pumpa(); });
+
+  // Co se minule nestihlo
+  uschova.vse().then(ulozene => {
+    ulozene.filter(j => j.k === p.k).sort((a, b) => a.vytvoreno - b.vytvoreno).forEach(j => {
+      const d = { uid: j.uid, stav: j.stav, poznamka: j.poznamka, posila: j.posila || '', vytvoreno: j.vytvoreno,
+        stranky: j.stranky.map(s => Object.assign({}, s, { stav: s.fileId ? 'ok' : 'ceka', pokus: 0, url: '' })) };
+      if (j.stav === 'koncept' && !koncept) { koncept = d; d.stranky.forEach(s => { if (/^image\//.test(s.typ)) s.url = URL.createObjectURL(s.file); }); }
+      else { d.stav = 'odeslat'; d.cislo = ++poradi; d.text = 'z minula'; doklady.push(d); }
+    });
+    if (koncept) document.getElementById('poznamka').value = koncept.poznamka || '';
+    vykresli(); pumpa();
+  });
+}
+
+// ---------------------------------------------------------------- kdo posílá
+function posila() { try { return localStorage.getItem(KLIC_KDO) || ''; } catch (e) { return ''; } }
+function platneJmeno(t) { return /^[\p{L}][\p{L}'’.-]+(?: +[\p{L}][\p{L}'’.-]+)+$/u.test(t); }
+function ulozKdo() {
+  const t = document.getElementById('kdoJmeno').value.replace(/\s+/g, ' ').trim();
+  if (!platneJmeno(t)) { zprava('chyba', 'Napište jméno i příjmení, např. Jana Nováková.'); return; }
+  const email = document.getElementById('kdoEmail').value.trim();
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { zprava('chyba', 'E-mail není celý (chybí @ a doména), nebo ho nechte prázdný.'); return; }
+  // Napárovat ke škole (bez signálu se přidá s prvním dokladem)
+  if (!osoby.some(x => x.toLowerCase() === t.toLowerCase())) osoby.push(t);
+  api(p, { akce: 'pridat_osobu', k: p.k, jmeno: t, email }).then(d => { if (d && d.osoby) osoby = d.osoby; }).catch(() => {});
+  document.getElementById('kdoJmeno').value = ''; document.getElementById('kdoEmail').value = '';
+  vyberKdo(t);
+}
+function vyberKdo(t) {
+  try { localStorage.setItem(KLIC_KDO, t); } catch (e) { /* soukromé okno: platí do zavření */ }
+  kdoVPameti = t; zmenaKdo = false; novyKdo = false; zprava('', ''); vykresli();
+}
+function kdo() { return posila() || kdoVPameti; }
+
+// ---------------------------------------------------------------- doklad v telefonu
+function pridej(ev) {
+  zprava('', '');
+  for (const file of ev.target.files) {
+    if (file.size > maxMb * 1024 * 1024) { zprava('chyba', file.name + ' je větší než ' + maxMb + ' MB.'); continue; }
+    if (!koncept) koncept = { uid: noveUid(), stav: 'koncept', stranky: [], vytvoreno: Date.now() };
+    koncept.stranky.push({ uid: noveUid(), file, nazev: file.name || 'stranka', typ: file.type || '', velikost: file.size,
+      url: /^image\//.test(file.type) ? URL.createObjectURL(file) : '', stav: 'ceka', pokus: 0, fileId: '' });
+  }
+  ev.target.value = '';
+  if (koncept) uschova.uloz(koncept);
+  vykresli(); pumpa();
+}
+
+function odesli() {
+  if (!koncept || !koncept.stranky.length) return;
+  if (!kdo()) { zprava('chyba', 'Nahoře napište své jméno a příjmení, pak doklad odešlete.'); vykresli(); return; }
+  const d = koncept;
+  d.poznamka = document.getElementById('poznamka').value;
+  d.posila = kdo();
+  d.stav = 'odeslat'; d.cislo = ++poradi; d.text = '';
+  doklady.push(d);
+  uschova.uloz(d);
+  koncept = null; overeno = null;
+  document.getElementById('poznamka').value = '';
+  zprava('', '');
+  vykresli(); pumpa();
+}
+
+function zahodit() {
+  const b = document.getElementById('zahodit');
+  if (koncept && koncept.stranky.length > 1 && !b.dataset.potvrdit) {
+    b.dataset.potvrdit = '1'; b.textContent = 'Opravdu? Klepněte znovu';
+    setTimeout(() => { delete b.dataset.potvrdit; b.textContent = '✕ Zrušit doklad'; }, 4000);
+    return;
+  }
+  delete b.dataset.potvrdit; b.textContent = '✕ Zrušit doklad';
+  if (koncept) {
+    const ids = koncept.stranky.map(s => s.fileId).filter(Boolean);
+    if (ids.length) api(p, { akce: 'zrus', k: p.k, stranky: ids }).catch(() => {});
+    koncept.stranky.forEach(s => { s.zruseno = true; s.url && URL.revokeObjectURL(s.url); });
+    uschova.smaz(koncept.uid);
+    koncept = null;
+  }
+  document.getElementById('poznamka').value = '';
+  vykresli();
+}
+
+function odeberStranku(i) {
+  const s = koncept.stranky[i];
+  s.zruseno = true;
+  if (s.fileId) api(p, { akce: 'zrus', k: p.k, stranky: [s.fileId] }).catch(() => {});
+  if (s.url) URL.revokeObjectURL(s.url);
+  koncept.stranky.splice(i, 1);
+  if (koncept.stranky.length) uschova.uloz(koncept); else { uschova.smaz(koncept.uid); koncept = null; }
+  vykresli();
+}
+
+// ---------------------------------------------------------------- nahrávání (fronta)
+function vsechnyStranky() {
+  const v = [];
+  doklady.forEach(d => d.stav === 'odeslat' && d.stranky.forEach(s => v.push(s)));
+  if (koncept) koncept.stranky.forEach(s => v.push(s));
+  return v;
+}
+function dokladStranky(s) { return doklady.find(d => d.stranky.includes(s)) || koncept; }
+function cekajici() { return !!(doklady.some(d => d.stav === 'odeslat' || d.stav === 'chyba') || (koncept && koncept.stranky.some(s => s.stav !== 'ok'))); }
+
+function pumpa() {
+  // 1) nahrát stránky (nejdřív odeslané doklady, pak rozpracovaný); s volbou „jen přes Wi-Fi“ na mobilních datech čekají
+  if (!cekaNaWifi()) for (const s of vsechnyStranky()) {
+    if (bezi >= SOUBEZNE) break;
+    if (s.stav !== 'ceka' || (s.dalsiPokus && Date.now() < s.dalsiPokus)) continue;
+    nahrajStranku(s);
+  }
+  // 2) dokončit doklady, které mají všechny stránky na Disku
+  doklady.filter(d => d.stav === 'odeslat' && !d.zapisuje && d.stranky.every(s => s.fileId)).forEach(dokonci);
+  // 3) naplánovat opakování
+  const dalsi = vsechnyStranky().filter(s => s.stav === 'ceka' && s.dalsiPokus).map(s => s.dalsiPokus);
+  if (dalsi.length) setTimeout(pumpa, Math.max(200, Math.min(...dalsi) - Date.now()));
+  vykresli();
+}
+
+async function nahrajStranku(s) {
+  bezi++; s.stav = 'bezi'; s.pct = 0; vykresli();
+  try {
+    let id = '';
+    if (primeOk) {
+      try { id = await nahrajPrimo(s); primeChyby = 0; } catch (e) {
+        if (e.trvala) throw e;
+        if (e.cors && navigator.onLine && ++primeChyby >= 2) primeOk = false;   // prohlížeč nepouští přímé nahrání → přes server
+        if (primeOk) throw e;
+      }
+    }
+    if (!id) id = await nahrajPresServer(s);
+    if (s.zruseno) { api(p, { akce: 'zrus', k: p.k, stranky: [id] }).catch(() => {}); return; }
+    s.fileId = id; s.stav = 'ok';
+    const d = dokladStranky(s); if (d) uschova.uloz(d);
+  } catch (e) {
+    s.pokus++;
+    s.chyba = e.message;
+    s.trvala = !!e.trvala;
+    if (!e.trvala && s.pokus < MAX_POKUSU) { s.stav = 'ceka'; s.dalsiPokus = Date.now() + Math.min(30000, 1500 * 2 ** s.pokus); }
+    else s.stav = 'chyba';
+  } finally {
+    bezi--; pumpa();
+  }
+}
+
+async function nahrajPrimo(s) {
+  const { url } = await api(p, { akce: 'zacni', k: p.k, uid: s.uid, nazev: s.nazev, typ: s.typ, velikost: s.velikost, origin: location.origin });
+  return new Promise((ok, chyba) => {
+    const x = new XMLHttpRequest();
+    let posunuto = false;
+    x.open('PUT', url);
+    if (s.typ) x.setRequestHeader('Content-Type', s.typ);
+    x.upload.onprogress = e => { if (e.lengthComputable) { posunuto = true; s.pct = Math.round(100 * e.loaded / e.total); vykresli(); } };
+    x.onload = () => {
+      if (x.status === 200 || x.status === 201) {
+        try { return ok(JSON.parse(x.responseText).id); } catch (e) { /* níže */ }
+      }
+      chyba(new Error('Disk odpověděl ' + x.status));
+    };
+    x.onerror = () => { const e = new Error('Přerušené spojení'); e.cors = !posunuto; chyba(e); };
+    x.send(s.file);
+  });
+}
+
+async function nahrajPresServer(s) {
+  const data = await new Promise((ok, chyba) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => chyba(r.error);
+    r.readAsDataURL(s.file);
+  });
+  const v = await api(p, { akce: 'nahraj', k: p.k, uid: s.uid, nazev: s.nazev, typ: s.typ, velikost: s.velikost, data });
+  return v.id;
+}
+
+async function dokonci(d) {
+  d.zapisuje = true; vykresli();
+  try {
+    const v = await api(p, { akce: 'hotovo', k: p.k, uid: d.uid, stranky: d.stranky.map(s => s.fileId), poznamka: d.poznamka, posila: d.posila || kdo() });
+    d.stav = 'ok'; d.nazev = v.nazev;
+    d.stranky.forEach(s => { if (s.url) URL.revokeObjectURL(s.url); s.file = null; });
+    uschova.smaz(d.uid);
+  } catch (e) {
+    d.pokus = (d.pokus || 0) + 1;
+    if (e.trvala || d.pokus >= MAX_POKUSU) { d.stav = 'chyba'; d.text = e.message; }
+    else await new Promise(ok => setTimeout(ok, Math.min(30000, 1500 * 2 ** d.pokus)));
+  } finally {
+    d.zapisuje = false;
+    if (!doklady.some(x => x.stav === 'odeslat' || x.stav === 'chyba') && doklady.length) over();
+    else pumpa();
+  }
+}
+
+/** Kontrola u serveru: jsou všechny odeslané doklady opravdu zapsané? */
+function over() {
+  overeno = null; vykresli();
+  const uids = doklady.map(d => d.uid);
+  api(p, { akce: 'over', k: p.k, uids }).then(nalezene => {
+    const chybi = doklady.filter(d => !nalezene[d.uid]);
+    overeno = chybi.length ? -2 : uids.length;
+    vykresli();
+  }).catch(() => { overeno = -1; vykresli(); });
+}
+
+function znovu(d) {
+  d.stav = 'odeslat'; d.pokus = 0; d.text = '';
+  d.stranky.forEach(s => { if (!s.fileId) { s.stav = 'ceka'; s.pokus = 0; s.dalsiPokus = 0; } });
+  pumpa();
+}
+
+// ---------------------------------------------------------------- zobrazení
+const slovoStran = n => n + ' ' + (n === 1 ? 'stránka' : n < 5 ? 'stránky' : 'stránek');
+
+function zprava(typ, text) {
+  const z = document.getElementById('zprava');
+  z.className = typ ? 'zprava ' + typ : ''; z.textContent = text;
+}
+
+let kresleni = 0;
+function vykresli() {
+  if (kresleni) return;
+  kresleni = requestAnimationFrame(() => { kresleni = 0; vykresliHned(); });
+}
+
+function vykresliHned() {
+  const n = koncept ? koncept.stranky.length : 0;
+  const jmeno = kdo(), zadat = !jmeno || zmenaKdo;
+  document.getElementById('kdoZadat').hidden = !zadat;
+  document.getElementById('kdoInfo').hidden = zadat;
+  document.getElementById('kdoText').textContent = jmeno;
+  if (zadat) {
+    const sez = document.getElementById('kdoSeznam'), mam = osoby.length > 0;
+    sez.innerHTML = '';
+    osoby.forEach(o => {
+      const b = document.createElement('button');
+      b.className = 'tlacitko ' + (o === jmeno ? 'hlavni' : 'vedlejsi'); b.textContent = '👤 ' + o;
+      b.onclick = () => vyberKdo(o); sez.append(b);
+    });
+    document.getElementById('kdoPokyn').textContent = mam ? 'Vyberte své jméno' : 'Napište své jméno a příjmení';
+    document.getElementById('kdoNovy').hidden = !mam || novyKdo;
+    document.getElementById('kdoNovyBox').hidden = mam && !novyKdo;
+  }
+  document.getElementById('zacatek').hidden = n > 0 || zadat;
+  document.getElementById('rozpracovano').hidden = n === 0;
+  document.getElementById('odeslat').disabled = zadat;
+  const dalsi = document.getElementById('odeslatDalsi');
+  dalsi.style.pointerEvents = zadat ? 'none' : ''; dalsi.style.opacity = zadat ? '.5' : '';
+  const box = document.getElementById('stranky');
+  box.innerHTML = '';
+  (koncept ? koncept.stranky : []).forEach((s, i) => {
+    const el = document.createElement('div'); el.className = 'stranka';
+    if (s.url) { const img = document.createElement('img'); img.src = s.url; el.append(img); }
+    else el.append(document.createTextNode('📄 ' + s.nazev));
+    const c = document.createElement('span'); c.className = 'cislo'; c.textContent = i + 1; el.append(c);
+    const st = document.createElement('span'); st.className = 'stav';
+    st.textContent = s.stav === 'ok' ? '✓ na Disku' : s.stav === 'bezi' ? '⬆️ ' + (s.pct || 0) + ' %' : s.stav === 'chyba' ? '⚠️ chyba' : '⏳';
+    el.append(st);
+    const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.title = 'Odebrat stránku';
+    x.onclick = () => odeberStranku(i);
+    el.append(x);
+    box.append(el);
+  });
+
+  // Fronta odeslaných dokladů
+  const f = document.getElementById('fronta');
+  f.innerHTML = '';
+  const zbyva = doklady.filter(d => d.stav !== 'ok').length;
+  const chyby = doklady.filter(d => d.stav === 'chyba').length;
+  const wifi = cekaNaWifi() && vsechnyStranky().some(s => s.stav === 'ceka');
+  document.getElementById('cekaWifi').hidden = !wifi;
+  document.getElementById('nezavirat').hidden = wifi || !cekajici();
+  f.hidden = doklady.length === 0;
+  f.classList.toggle('hotovo', doklady.length > 0 && zbyva === 0 && overeno !== null && overeno !== -2);
+  if (!doklady.length) return;
+  const h = document.createElement('p'); h.className = 'fronta-nadpis';
+  h.textContent = chyby ? '⚠️ Nepodařilo se odeslat: ' + chyby + '. Doklady zůstaly v telefonu, zkuste znovu.'
+    : zbyva ? 'Odesílá se… zbývá ' + zbyva
+    : overeno === null ? 'Ověřuji u účetní, že je vše uloženo…'
+    : overeno === -2 ? '⚠️ Některý doklad u účetní chybí – zkuste ho poslat znovu.'
+    : (koncept && koncept.stranky.length) ? '✅ Odeslané doklady jsou uložené (' + doklady.length + '). Rozpracovaný doklad dokončete níže.'
+    : overeno === -1 ? '✅ Vše odesláno (uložení potvrzeno u každého dokladu). Aplikaci můžete zavřít.'
+    : '✅ Vše odesláno a ověřeno (' + overeno + '). Aplikaci můžete zavřít.';
+  f.append(h);
+  doklady.slice().reverse().slice(0, 10).forEach(d => {
+    const r = document.createElement('div'); r.className = 'polozka ' + d.stav;
+    let t;
+    if (d.stav === 'ok') t = '✅ odesláno (' + d.nazev + ')';
+    else if (d.stav === 'chyba') t = '⚠️ ' + (d.text || d.stranky.map(s => s.chyba).filter(Boolean)[0] || 'chyba');
+    else {
+      const hotovo = d.stranky.filter(s => s.fileId).length;
+      const bezici = d.stranky.find(s => s.stav === 'bezi');
+      const chybaStr = d.stranky.find(s => s.stav === 'chyba');
+      if (chybaStr) { d.stav = 'chyba'; t = '⚠️ ' + chybaStr.chyba; }
+      else t = d.zapisuje ? '⬆️ zapisuji…' : '⬆️ nahrávám ' + hotovo + '/' + d.stranky.length + (bezici ? ' (' + (bezici.pct || 0) + ' %)' : '') + (d.text ? ', ' + d.text : '');
+    }
+    r.append(document.createTextNode('Doklad ' + d.cislo + ' (' + slovoStran(d.stranky.length) + '): ' + t));
+    if (d.stav === 'chyba') {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'tlacitko hlavni male'; b.textContent = 'Zkusit znovu';
+      b.onclick = () => znovu(d); r.append(b);
+    }
+    f.append(r);
+  });
+}
+</script>
+</body>
+</html>
