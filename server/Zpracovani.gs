@@ -1,5 +1,5 @@
-// VERZE 2026-12-19 14:42 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_ZPRACOVANI = '2026-12-19 14:42';
+// VERZE 2026-12-19 15:31 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_ZPRACOVANI = '2026-12-19 15:31';
 /**
  * LENKA – Zpracovani.gs
  * ----------------------------------------------------------------------------
@@ -60,6 +60,7 @@ async function zpracovatDoklady() {
     try { nactiZDisku_(); } catch (e) { /* ručně vložené soubory se zkusí příště */ }
     prevezmiZPrijmu_(ss, dk);
     kontrolaDuplicit_(ss);
+    if (prop_('MESICE_ZASTARALE', true)) prepocitejMesice_(ss);   // list Měsíce po úpravách z aplikace
     const klic = prop_('GEMINI_KLIC', true);
     if (!klic) { prepocitejMesice_(ss); return; }
 
@@ -650,7 +651,7 @@ function proveritDuplicity_(ss) {
   });
   // Zapisovat jen změněné řádky (souběžně může běžet zpracování jiných dokladů)
   zmenene.forEach(i => dk.getRange(i + 2, 1, 1, DK_HLAVICKA.length).setValues([data[i]]));
-  if (vyrazeno) prepocitejMesice_(ss);
+  if (vyrazeno) mesiceZastarale_();
   return vyrazeno;
 }
 
@@ -706,7 +707,11 @@ async function upravenePdf_(vstup, stranky) {
 // ============================================================================
 // MĚSÍČNÍ SOUČTY (list Měsíce, přepočítá se po každém zpracování a kontrole)
 // ============================================================================
+/** List Měsíce se po úpravě z aplikace přepočítá až při běhu zpracování (každých 15 min) – ukládání je tak rychlé. Aplikace počítá součty sama. */
+function mesiceZastarale_() { PropertiesService.getScriptProperties().setProperty('MESICE_ZASTARALE', '1'); }
+
 function prepocitejMesice_(ss) {
+  PropertiesService.getScriptProperties().deleteProperty('MESICE_ZASTARALE');
   const souhrn = mesicniSouhrn_(ss);
   let sh = ss.getSheetByName(LIST_MESICE);
   if (!sh) sh = ss.insertSheet(LIST_MESICE);
@@ -784,7 +789,7 @@ function nastavKontrolu_(doklady, ok) {
     if (!ok && hodnoty[i][0] === 'Zkontrolováno' && !hodnoty[i][2]) { hodnoty[i][0] = ''; hodnoty[i][1] = ''; n++; }
   });
   rozsah.setValues(hodnoty);
-  prepocitejMesice_(ss);
+  mesiceZastarale_();
   return n;
 }
 
@@ -807,7 +812,7 @@ function opravDoklad_(p) {
   if (p.poznamka !== undefined) r[DK.POZN_UCETNI - 1] = String(p.poznamka).slice(0, 500);
   if (p.vyreseno) { r[DK.ZAVAZNOST - 1] = 0; r[DK.UPOZORNENI - 1] = r[DK.UPOZORNENI - 1] ? 'Vyřešeno: ' + String(r[DK.UPOZORNENI - 1]).replace(/^Vyřešeno: /, '') : ''; }
   dk.getRange(radek, 1, 1, DK_HLAVICKA.length).setValues([r]);
-  prepocitejMesice_(ss);
+  mesiceZastarale_();
 }
 
 /** Pošle odesílatelům e-mail se schválenými, dosud neoznámenými fakturami, předpisy a smlouvami. */
@@ -1114,7 +1119,7 @@ function vratitDoklad_(p) {
   dk.getRange(radek, 1, 1, DK_HLAVICKA.length).setValues([r]);
   pripravListOznameni_(ss).appendRow([ted, kdo, email, 'VRÁCENO ' + r[DK.DOKLAD - 1] + ': ' + duvod.slice(0, 200), 1,
     typeof r[DK.CASTKA - 1] === 'number' ? r[DK.CASTKA - 1] : '']);
-  prepocitejMesice_(ss);
+  mesiceZastarale_();
 }
 
 /** Účetní: doklad není duplicita → zpět mezi doklady (soubory zpět do složky odesílatele); u „Možná duplicita“ jen zruší upozornění. */
@@ -1138,7 +1143,7 @@ function neniDuplicita_(p) {
   r[DK.UPOZORNENI - 1] = zbyle.join('; ');
   if (!zbyle.some(t => t.indexOf('AI: ') !== 0)) r[DK.ZAVAZNOST - 1] = 0;
   dk.getRange(radek, 1, 1, DK_HLAVICKA.length).setValues([r]);
-  prepocitejMesice_(ss);
+  mesiceZastarale_();
 }
 
 /** Účetní: „Možná duplicita“ je opravdu duplicita → vyřadit (soubory do složky Duplicity, mimo součty). */
@@ -1161,7 +1166,7 @@ function jeDuplicita_(p) {
       .forEach(x => DriveApp.getFileById(x).moveTo(cil));
   } catch (e) { /* doklad je vyřazen i tak */ }
   dk.getRange(radek, 1, 1, DK_HLAVICKA.length).setValues([r]);
-  prepocitejMesice_(ss);
+  mesiceZastarale_();
 }
 
 /** Kód měny: Kč, KČ, Kc, prázdné → CZK; € → EUR. */

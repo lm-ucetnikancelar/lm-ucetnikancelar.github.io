@@ -1,5 +1,5 @@
-// VERZE 2026-12-19 14:45 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_SPRAVA = '2026-12-19 14:45';
+// VERZE 2026-12-19 15:31 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_SPRAVA = '2026-12-19 15:31';
 /**
  * LENKA – Sprava.gs
  * ----------------------------------------------------------------------------
@@ -499,7 +499,8 @@ function apiUcetni_(p) {
       return data;
     }
   }
-  try { nactiZDisku_(false, 5); } catch (e) { /* ručně vložené soubory se zkusí příště (každých 15 min) */ }
+  // Ručně vložené soubory z Disku jen při načtení přehledu, ne po každé úpravě (zdržovalo ukládání)
+  if (p.akce === 'ucetni_prehled') try { nactiZDisku_(false, 5); } catch (e) { /* ručně vložené soubory se zkusí příště (každých 15 min) */ }
   return prehledUcetni_();
 }
 
