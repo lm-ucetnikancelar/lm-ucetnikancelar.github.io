@@ -414,8 +414,11 @@ function vykresli() {
     $('aiUlozit').textContent = ai.klic ? 'Změnit klíč' : 'Uložit klíč a zapnout';
     $('aiZnovu').hidden = !ai.chyby;
   }
+  // Odesílatel (osoba); organizace jen když je jich víc
+  const viceOrg = new Set(data.doklady.map(d => d.kdo)).size > 1 || (data.odesilatele || []).length > 1;
+  const kdo = d => [viceOrg ? d.kdo : '', d.posila].filter(Boolean).join(' · ') || d.kdo;
   $('doklady').innerHTML = data.doklady.length ? data.doklady.map(d =>
-    '<div class="dokl">' + esc(d.cas) + ' · <b>' + esc(d.kdo) + '</b> · ' +
+    '<div class="dokl">' + esc(d.cas) + ' · <b>' + esc(kdo(d)) + '</b> · ' +
     (d.url ? '<a target="_blank" href="' + esc(d.url) + '">' + esc(d.nazev) + '</a>' : esc(d.nazev)) +
     (d.stran > 1 ? ' (' + d.stran + ' str.)' : '') + (d.stav !== 'Hotovo' ? ' · <i>' + esc(d.stav) + '</i>' : '') + '</div>').join('')
     : '<p class="rada">Zatím žádné doklady.</p>';
