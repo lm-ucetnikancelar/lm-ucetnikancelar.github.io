@@ -1,7 +1,7 @@
 /* LENKA – rychlé spuštění a práce bez signálu.
  * Stránky (HTML) se berou vždy čerstvé ze sítě, z paměti jen bez signálu.
  * Ostatní soubory z paměti, na pozadí se obnoví. Ochrana proti HTTP cache GitHubu (cache: 'no-cache'). */
-const CACHE = 'lenka-v11';
+const CACHE = 'lenka-v12';
 const SOUBORY = ['./', 'index.html', 'sprava.html', 'ucetni.html', 'styl.css', 'spolecne.js', 'logo.png', 'ikona-192.png', 'ikona-512.png', 'ikona-180.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)
@@ -21,5 +21,15 @@ self.addEventListener('fetch', e => {
       .then(r => { if (r.ok) c.put(e.request, r.clone()); return r; })
       .catch(() => ulozena);
     return stranka ? sit : (ulozena || sit);
+  }));
+});
+
+// Klepnutí na připomínku „doklady čekají na Wi-Fi“ → otevřít (nebo přepnout na) aplikaci
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || './';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => {
+    const okno = l.find(c => new URL(c.url).pathname === new URL(url).pathname);
+    return okno ? okno.focus() : self.clients.openWindow(url);
   }));
 });

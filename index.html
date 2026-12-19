@@ -38,7 +38,7 @@
     </div>
     <p id="kdoInfo" class="kdo" hidden>👤 Posílá: <b id="kdoText"></b> · <a href="#" id="kdoZmenit">změnit</a></p>
 
-    <div id="cekaWifi" class="varovani" hidden>📶 Doklady čekají na Wi-Fi (máte zapnuté „Odesílat jen přes Wi-Fi“). Až budete na Wi-Fi, otevřete aplikaci a odešlou se samy.
+    <div id="cekaWifi" class="varovani" hidden>📶 Doklady čekají na Wi-Fi (máte zapnuté „Odesílat jen přes Wi-Fi“). Až budete na Wi-Fi, otevřete aplikaci a odešlou se samy. Připomínka zůstane v liště oznámení telefonu.
       <button type="button" class="tlacitko vedlejsi male" id="odeslatData" style="margin-top:8px">Odeslat teď přes mobilní data</button></div>
     <div id="nezavirat" class="varovani" hidden>⚠️ Nezavírejte aplikaci, dokud se vše neodešle. Mezitím můžete fotit další doklady.</div>
     <div id="fronta" class="fronta" hidden></div>
@@ -69,6 +69,7 @@
     <details class="plocha" id="plocha"></details>
 
     <label class="prepinac" id="wifiBox" hidden><input type="checkbox" id="jenWifi"> 📶 Odesílat jen přes Wi-Fi (šetří mobilní data)</label>
+    <div id="oznameniInfo" class="varovani" hidden></div>
 
     <p class="rada">Dlouhou účtenku nebo fakturu fotografujte po částech a odešlete až po poslední stránce.
       Celý doklad v záběru, rovně shora, dobré světlo, bez stínu a odlesku.</p>
@@ -164,7 +165,13 @@ if (!p.s || !p.k) {
   if (umiWifi) {
     const box = document.getElementById('wifiBox'), ch = document.getElementById('jenWifi');
     box.hidden = false; ch.checked = jenWifi();
-    ch.onchange = () => { try { localStorage.setItem(KLIC_WIFI, ch.checked ? '1' : ''); } catch (e) { /* nevadí */ } pumpa(); };
+    ch.onchange = () => {
+      try { localStorage.setItem(KLIC_WIFI, ch.checked ? '1' : ''); } catch (e) { /* nevadí */ }
+      // svolení k oznámení: připomínka v liště, když doklady čekají na Wi-Fi
+      if (ch.checked && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {}).then(infoOznameni);
+      infoOznameni(); pumpa();
+    };
+    infoOznameni();
     sit.addEventListener('change', () => { if (sit.type !== 'cellular') jednouData = false; pumpa(); });
     document.getElementById('odeslatData').onclick = () => { jednouData = true; pumpa(); };
   }
@@ -262,6 +269,36 @@ function odeberStranku(i) {
 }
 
 // ---------------------------------------------------------------- nahrávání (fronta)
+// Připomínka v liště oznámení (Android): doklady čekají na Wi-Fi a aplikace je v pozadí nebo zavřená.
+// Zůstane v liště, dokud se doklady neodešlou; klepnutím se aplikace otevře a na Wi-Fi odešle.
+function upozorneniWifi() {
+  if (!('serviceWorker' in navigator) || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const n = cekaNaWifi() ? doklady.filter(d => d.stav !== 'ok' && d.stranky.some(s => s.stav === 'ceka')).length : 0;
+  navigator.serviceWorker.ready.then(reg => {
+    if (n && document.hidden) {
+      reg.showNotification('Doklady LM: ' + n + ' ' + (n === 1 ? 'doklad čeká' : n < 5 ? 'doklady čekají' : 'dokladů čeká') + ' na Wi-Fi', {
+        body: 'Až budete na Wi-Fi, klepněte sem a doklady se odešlou.', tag: 'lenka-wifi', icon: 'ikona-192.png',
+        requireInteraction: true, silent: true, data: { url: location.href } });
+    } else reg.getNotifications({ tag: 'lenka-wifi' }).then(l => l.forEach(x => x.close()));
+  }).catch(() => {});
+}
+document.addEventListener('visibilitychange', upozorneniWifi);
+
+// Se zapnutým „jen přes Wi-Fi“: upozornit, že připomínka funguje jen s povolenými oznámeními
+function infoOznameni() {
+  const box = document.getElementById('oznameniInfo');
+  const stav = 'Notification' in window ? Notification.permission : 'nelze';
+  if (!umiWifi || !jenWifi() || stav === 'granted' || stav === 'nelze') { box.hidden = true; return; }
+  box.hidden = false;
+  if (stav === 'denied') {
+    box.innerHTML = '🔔 Aby vám telefon připomněl odeslat doklady, až budete na Wi-Fi, povolte oznámení: Nastavení telefonu → Aplikace → Chrome → Oznámení → zapnout. Bez toho se doklady odešlou, jen když aplikaci sami otevřete na Wi-Fi.';
+  } else {
+    box.innerHTML = '🔔 Aby vám telefon připomněl odeslat doklady, až budete na Wi-Fi, povolte aplikaci oznámení. ' +
+      '<button type="button" class="tlacitko vedlejsi male" id="povolitOznameni" style="margin-top:8px">Povolit oznámení</button>';
+    document.getElementById('povolitOznameni').onclick = () => Notification.requestPermission().catch(() => {}).then(infoOznameni);
+  }
+}
+
 function vsechnyStranky() {
   const v = [];
   doklady.forEach(d => d.stav === 'odeslat' && d.stranky.forEach(s => v.push(s)));
@@ -437,6 +474,7 @@ function vykresliHned() {
   const wifi = cekaNaWifi() && vsechnyStranky().some(s => s.stav === 'ceka');
   document.getElementById('cekaWifi').hidden = !wifi;
   document.getElementById('nezavirat').hidden = wifi || !cekajici();
+  upozorneniWifi();
   f.hidden = doklady.length === 0;
   f.classList.toggle('hotovo', doklady.length > 0 && zbyva === 0 && overeno !== null && overeno !== -2);
   if (!doklady.length) return;
