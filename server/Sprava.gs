@@ -349,6 +349,7 @@ function apiSprava_(p) {
 function prehled_(sh) {
   const tz = Session.getScriptTimeZone();
   const odesilatele = [];
+  const odeslane = odeslaneOdkazy_(sh.getParent());
   if (sh.getLastRow() > 1) {
     const data = sh.getRange(2, 1, sh.getLastRow() - 1, OD_HLAVICKA.length).getValues();
     data.forEach((r, i) => {
@@ -364,7 +365,7 @@ function prehled_(sh) {
         pocet: Number(r[OD.POCET - 1]) || 0, email: String(r[OD.EMAIL - 1] || ''),
         org: r[OD.ORG_ICO - 1] ? { ico: String(r[OD.ORG_ICO - 1]), nazev: String(r[OD.ORG_NAZEV - 1]),
           adresa: String(r[OD.ORG_ADRESA - 1]), dic: String(r[OD.ORG_DIC - 1]) } : null,
-        osoby: nactiOsobyZTextu_(r[OD.OSOBY - 1]),
+        osoby: osobySOdeslanim_(r[OD.OSOBY - 1], odeslane),
       });
     });
   }
@@ -528,13 +529,38 @@ function zkratky_() {
   catch (e) { return { o: {}, p: {} }; }
 }
 
+/** Kdy komu naposledy odešel e-mail s odkazem (z listu Oznámení). Klíč „e-mail|jméno“ malými písmeny → „d.M.yyyy“. */
+function odeslaneOdkazy_(ss) {
+  const mapa = {};
+  try {
+    const sh = ss.getSheetByName('Oznámení');
+    if (!sh || sh.getLastRow() < 2) return mapa;
+    const tz = Session.getScriptTimeZone();
+    sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(r => {
+      const m = /^Odkaz pro odesílání: (.+)$/.exec(String(r[3]));
+      if (!m || !(r[0] instanceof Date)) return;
+      const k = (String(r[2]).trim() + '|' + m[1].trim()).toLowerCase();
+      if (!mapa[k] || mapa[k].t < r[0].getTime()) mapa[k] = { t: r[0].getTime(), d: Utilities.formatDate(r[0], tz, 'd.M.yyyy') };
+    });
+  } catch (e) { /* bez záznamu nevadí */ }
+  return mapa;
+}
+/** Osoby organizace i s datem posledního odeslaného odkazu (odeslano). */
+function osobySOdeslanim_(text, odeslane) {
+  return nactiOsobyZTextu_(text).map(o => {
+    const z = o.email ? odeslane[(o.email + '|' + o.jmeno).toLowerCase()] : null;
+    return z ? Object.assign(o, { odeslano: z.d }) : o;
+  });
+}
+
 /** Organizace a jejich odesílatelé pro aplikaci účetní (záložka Odesílatelé). */
 function organizaceProUcetni_(sh) {
   if (!sh || sh.getLastRow() < 2) return [];
+  const odeslane = odeslaneOdkazy_(sh.getParent());
   return sh.getRange(2, 1, sh.getLastRow() - 1, OD_HLAVICKA.length).getValues()
     .filter(r => String(r[OD.JMENO - 1]).trim() && r[OD.KOD - 1])
     .map(r => ({ k: r[OD.KOD - 1], jmeno: String(r[OD.JMENO - 1]).trim(), aktivni: r[OD.AKTIVNI - 1] === true,
-      ico: String(r[OD.ORG_ICO - 1] || ''), nazev: String(r[OD.ORG_NAZEV - 1] || ''), osoby: nactiOsobyZTextu_(r[OD.OSOBY - 1]) }))
+      ico: String(r[OD.ORG_ICO - 1] || ''), nazev: String(r[OD.ORG_NAZEV - 1] || ''), osoby: osobySOdeslanim_(r[OD.OSOBY - 1], odeslane) }))
     .sort((a, b) => a.jmeno.localeCompare(b.jmeno, 'cs'));
 }
 
