@@ -567,7 +567,7 @@ function posliOdkazOsobe_(sh, r, jmeno, email) {
       li('Aplikaci nezavírejte, dokud svítí „Nezavírejte aplikaci“. Hotovo je, když se objeví zelené <b>✅ Vše odesláno</b>.') +
       li('Bez signálu nevadí: doklady zůstanou v telefonu a odešlou se samy, až aplikaci znovu otevřete.') + '</ol>' +
     '<h3 style="margin:20px 0 6px">Mobilní data</h3><p style="margin:0">Jedna fotka dokladu má zhruba 2–5 MB. Máte-li malý datový limit, posílejte doklady na Wi-Fi. ' +
-      'Na telefonu s Androidem můžete dole v aplikaci zapnout <b>📶 Odesílat jen přes Wi-Fi</b>: doklady pak počkají a odešlou se, až budete na Wi-Fi a aplikaci otevřete.</p>' +
+      'Na telefonu s Androidem můžete dole v aplikaci zapnout <b>📶 Odesílat jen přes Wi-Fi</b>: doklady pak počkají a odešlou se, až budete na Wi-Fi a aplikaci otevřete. Telefon vám to připomene v liště oznámení (povolte aplikaci oznámení, až se zeptá).</p>' +
     '<p style="margin-top:22px">Odkaz je určený výhradně pro Vaši osobu, dál ho prosím neposílejte. Kolega nebo kolegyně dostane vlastní od účetní.</p>' +
     '<p style="color:#666;font-size:12px;margin-top:26px">Zpráva je odeslána automaticky z aplikace Doklady LM. S dotazy se obraťte na účetní.</p></div>';
   const text = 'Dobrý den,\n\nExterní účetní Vás přidala jako odesílatele dokladů za ' + org + '.\n\nOtevřete v telefonu tento odkaz: ' + odkaz +
