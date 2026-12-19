@@ -1,5 +1,5 @@
-// VERZE 2026-12-19 15:31 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_ZPRACOVANI = '2026-12-19 15:31';
+// VERZE 2026-12-19 15:48 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_ZPRACOVANI = '2026-12-19 15:48';
 /**
  * LENKA – Zpracovani.gs
  * ----------------------------------------------------------------------------
@@ -810,9 +810,38 @@ function opravDoklad_(p) {
   }
   if (p.dodavatel !== undefined) r[DK.DODAVATEL - 1] = String(p.dodavatel).slice(0, 120);
   if (p.poznamka !== undefined) r[DK.POZN_UCETNI - 1] = String(p.poznamka).slice(0, 500);
+  prepocitejUpozorneni_(r, p);
   if (p.vyreseno) { r[DK.ZAVAZNOST - 1] = 0; r[DK.UPOZORNENI - 1] = r[DK.UPOZORNENI - 1] ? 'Vyřešeno: ' + String(r[DK.UPOZORNENI - 1]).replace(/^Vyřešeno: /, '') : ''; }
   dk.getRange(radek, 1, 1, DK_HLAVICKA.length).setValues([r]);
   mesiceZastarale_();
+}
+
+/** Po ruční opravě údajů přepočítá upozornění, která se týkají opravených polí (datum, částka, druh), a závažnost. */
+function prepocitejUpozorneni_(r, p) {
+  const puvodni = String(r[DK.UPOZORNENI - 1] || '');
+  if (/^Vyřešeno: /.test(puvodni)) return;
+  let texty = puvodni.split('; ').filter(Boolean);
+  const pryc = re => { texty = texty.filter(t => !re.test(t)); };
+  if (p.datum !== undefined) {
+    pryc(/^(Datum v budoucnu|Doklad starší než rok|Chybí datum)$/);
+    const d = r[DK.DATUM - 1] instanceof Date ? r[DK.DATUM - 1] : null;
+    if (!d) texty.push('Chybí datum');
+    else {
+      const dny = (Date.now() - d.getTime()) / 864e5;
+      if (dny < -2) texty.push('Datum v budoucnu');
+      else if (dny > 365) texty.push('Doklad starší než rok');
+    }
+  }
+  if (p.castka !== undefined) {
+    pryc(/^(Chybí částka|Součet položek .*)$/);
+    if (typeof r[DK.CASTKA - 1] !== 'number') texty.push('Chybí částka');
+  }
+  if (p.druh !== undefined && p.druh !== 'jine') pryc(/^Nezařazený druh dokladu$/);
+  const cervene = /^(Špatně čitelné|Chybí částka|Chybí datum|Na fotce je víc dokladů|Doklad je vystavený na jiné IČO)/;
+  let z = 0;
+  texty.forEach(t => { if (cervene.test(t)) z = 2; else if (!/^AI: /.test(t)) z = Math.max(z, 1); });
+  r[DK.UPOZORNENI - 1] = texty.join('; ');
+  r[DK.ZAVAZNOST - 1] = z;
 }
 
 /** Pošle odesílatelům e-mail se schválenými, dosud neoznámenými fakturami, předpisy a smlouvami. */
@@ -1223,7 +1252,7 @@ function smazatDuplicity_(doklady) {
 function migrace_(ss) {
   const props = PropertiesService.getScriptProperties();
   const verze = Number(props.getProperty('MIGRACE') || 0);
-  if (verze >= 3) return;
+  if (verze >= 4) return;
   const dk = pripravListDoklady_(ss);
   if (verze < 1 && dk.getLastRow() > 1) {
     const rozsah = dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length);
@@ -1258,4 +1287,18 @@ function migrace_(ss) {
     if (n) { rozsah.setValues(hodnoty); prepocitejMesice_(ss); }
   }
   props.setProperty('MIGRACE', '3');
+  if (verze < 4 && dk.getLastRow() > 1) {
+    // Upozornění na datum u dokladů, kterým účetní datum ručně opravila (dřív se nepřepočítalo)
+    const rozsah = dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length);
+    const data = rozsah.getValues();
+    let zmena = false;
+    data.forEach(r => {
+      const pred = String(r[DK.UPOZORNENI - 1] || '');
+      if (!/(^|; )(Datum v budoucnu|Doklad starší než rok)(;|$)/.test(pred)) return;
+      prepocitejUpozorneni_(r, { datum: '' });
+      if (String(r[DK.UPOZORNENI - 1]) !== pred) zmena = true;
+    });
+    if (zmena) rozsah.setValues(data);
+  }
+  props.setProperty('MIGRACE', '4');
 }
