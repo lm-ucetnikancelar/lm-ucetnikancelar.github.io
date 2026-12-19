@@ -649,6 +649,7 @@ function vykresliOdesilatele() {
       (o.osoby.length ? o.osoby.map((x, i) => '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:4px 0 4px 12px;border-bottom:1px solid #eee">' +
         '<span style="min-width:180px">👤 <b>' + esc(x.jmeno) + '</b>' + (x.email ? ' <small style="color:#666">· ' + esc(x.email) + '</small>' : ' <small style="color:#b3261e">· bez e-mailu</small>') + '</span>' +
         zkPopis('p', o.k + '|' + x.jmeno, zk.p[o.k + '|' + x.jmeno] || (jedinecne(x.jmeno) ? zk.p[x.jmeno] : '')) + '<span style="flex:1"></span>' +
+        (x.odeslano ? '<small style="color:#1e7d32;white-space:nowrap" title="Odkaz s návodem odeslán ' + esc(x.odeslano) + '">✓ ' + esc(x.odeslano) + '</small>' : '') +
         (x.email && o.aktivni ? '<button class="tlacitko vedlejsi male" style="margin:0" data-znovu="' + i + '">✉️ Poslat odkaz znovu</button>' : '') +
         '<button class="tlacitko vedlejsi male" style="margin:0;color:#b3261e" data-odebrat="' + i + '">✕ Odebrat</button></div>').join('')
         : '<p class="rada" style="margin:2px 0 2px 12px">Zatím nikdo.</p>') +

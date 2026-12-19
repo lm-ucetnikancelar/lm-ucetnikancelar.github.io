@@ -48,6 +48,7 @@
 <body>
 <div class="karta">
   <img class="logo" src="logo.png" alt="LM účetní kancelář">
+  <div id="staryServer" class="zprava chyba" hidden></div>
 
   <!-- První přihlášení (jednou při instalaci) -->
   <div id="prihlaseni" hidden>
@@ -116,6 +117,8 @@
           <button class="tlacitko cervene male" id="nulovat" style="margin:0" disabled>Vynulovat</button>
         </div>
       </div>
+      <h2>Verze serveru</h2>
+      <p class="rada" id="verzeServeru" style="margin-top:0"></p>
       <h2>Jiná instalace</h2>
       <a class="tlacitko vedlejsi" href="sprava.html?prihlasit=1">Přihlásit se k jiné instalaci (adresa /exec + kód)</a>
     </div>
@@ -272,7 +275,19 @@ function icoOk(c) { c = ('00000000' + c).slice(-8); let s = 0; for (let i = 0; i
 function emailyOk(t) { return String(t || '').split(/[\s,;]+/).filter(Boolean).every(e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)); }
 
 // ---------------------------------------------------------------- zobrazení
+// Verze souborů .gs, se kterými tato Správa počítá (mění se s každou úpravou .gs).
+// Když na serveru běží starší soubor, Správa nahoře upozorní, co vložit.
+const SERVER_VERZE = { sprava: '2026-12-19 14:13', prijem: '2026-12-19 14:13', zpracovani: '2026-12-19 14:13' };
 function vykresli() {
+  if (data) {
+    const v = data.verze || {}, t = x => x || 'starší (bez čísla verze)';
+    $('verzeServeru').textContent = 'Sprava.gs: ' + t(v.sprava) + ' · Prijem.gs: ' + t(v.prijem) + ' · Zpracovani.gs: ' + t(v.zpracovani);
+    const stare = [['sprava', 'Sprava.gs'], ['prijem', 'Prijem.gs'], ['zpracovani', 'Zpracovani.gs']]
+      .filter(([k]) => (v[k] || '') < SERVER_VERZE[k]).map(([k, n]) => n + ' (na serveru ' + t(v[k]) + ', má být ' + SERVER_VERZE[k] + ')');
+    $('staryServer').hidden = !stare.length;
+    $('staryServer').textContent = stare.length ? '⚠️ Na serveru běží starší ' + stare.join(', ') +
+      '. Vložte nové soubory do Apps Scriptu → Ctrl+S → Implementovat → Spravovat implementace → ✎ → Nová verze → Implementovat.' : '';
+  }
   if (!data) return;
   const s = $('seznam');
   s.innerHTML = data.odesilatele.length ? '' : '<p class="rada">Zatím žádná škola ani firma. Přidejte první nahoře.</p>';
@@ -304,7 +319,8 @@ function vykresli() {
       '<div style="margin:8px 0 4px"><b>Odesílatelé</b></div>' +
       (osoby.map((x, i) => '<div class="org-osoba"><span>👤 ' + esc(x.jmeno) +
         (x.email ? ' <small style="color:#666">· ' + esc(x.email) + '</small>' : '') + '</span>' +
-        (x.email && o.aktivni ? '<button data-poslat="' + i + '" title="Poslat e-mailem odkaz a návod" style="color:#13253d">✉️ poslat odkaz</button>' : '') +
+        (x.email && o.aktivni ? '<button data-poslat="' + i + '" title="Poslat e-mailem odkaz a návod" style="color:#13253d">✉️ ' + (x.odeslano ? 'poslat znovu' : 'poslat odkaz') + '</button>' : '') +
+        (x.odeslano ? '<small style="color:#1e7d32;white-space:nowrap" title="Odkaz s návodem naposledy odeslán ' + esc(x.odeslano) + '">✓ ' + esc(x.odeslano) + '</small>' : '') +
         '<button data-osoba="' + i + '" title="Odebrat">✕ odebrat</button></div>').join('') ||
         '<p class="rada" style="margin:2px 0">Zatím nikdo. Přidejte je tady, nebo se přidají sami na odkazu organizace.</p>') +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px"><input type="text" data-a="osJmeno" placeholder="Jméno Příjmení" style="flex:2;min-width:140px">' +

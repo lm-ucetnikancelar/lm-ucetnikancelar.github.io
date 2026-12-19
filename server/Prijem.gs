@@ -1,3 +1,5 @@
+// VERZE 2026-12-19 14:13 · LM účetní kancelář · Prijem.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_PRIJEM = '2026-12-19 14:13';
 /**
  * LENKA – Prijem.gs
  * ----------------------------------------------------------------------------

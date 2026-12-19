@@ -1,3 +1,5 @@
+// VERZE 2026-12-19 14:13 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_ZPRACOVANI = '2026-12-19 14:13';
 /**
  * LENKA – Zpracovani.gs
  * ----------------------------------------------------------------------------
