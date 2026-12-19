@@ -1,3 +1,5 @@
+// VERZE 2026-12-19 14:13 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_SPRAVA = '2026-12-19 14:13';
 /**
  * LENKA – Sprava.gs
  * ----------------------------------------------------------------------------
@@ -346,6 +348,13 @@ function apiSprava_(p) {
   }
 }
 
+/** Verze vložených souborů .gs (ze hlaviček), aby šlo ověřit, co na serveru opravdu běží. */
+function verzeServeru_() {
+  return { sprava: typeof VERZE_SPRAVA !== 'undefined' ? VERZE_SPRAVA : '',
+    prijem: typeof VERZE_PRIJEM !== 'undefined' ? VERZE_PRIJEM : '',
+    zpracovani: typeof VERZE_ZPRACOVANI !== 'undefined' ? VERZE_ZPRACOVANI : '' };
+}
+
 function prehled_(sh) {
   const tz = Session.getScriptTimeZone();
   const odesilatele = [];
@@ -381,7 +390,7 @@ function prehled_(sh) {
   }
   let slozka = null;
   try { const f = korenovaSlozka_(); slozka = { nazev: f.getName(), url: f.getUrl() }; } catch (e) { /* chybí */ }
-  return { odesilatele, doklady, slozka, maxMb: cfg_().maxMb, ucetni: odkazUcetni_(), ai: stavAi_() };
+  return { odesilatele, doklady, slozka, maxMb: cfg_().maxMb, ucetni: odkazUcetni_(), ai: stavAi_(), verze: verzeServeru_() };
 }
 
 /** Odkaz do aplikace pro účetní (jen prohlížení dokladů). */

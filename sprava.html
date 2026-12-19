@@ -116,6 +116,8 @@
           <button class="tlacitko cervene male" id="nulovat" style="margin:0" disabled>Vynulovat</button>
         </div>
       </div>
+      <h2>Verze serveru</h2>
+      <p class="rada" id="verzeServeru" style="margin-top:0"></p>
       <h2>Jiná instalace</h2>
       <a class="tlacitko vedlejsi" href="sprava.html?prihlasit=1">Přihlásit se k jiné instalaci (adresa /exec + kód)</a>
     </div>
@@ -273,6 +275,10 @@ function emailyOk(t) { return String(t || '').split(/[\s,;]+/).filter(Boolean).e
 
 // ---------------------------------------------------------------- zobrazení
 function vykresli() {
+  if (data) {
+    const v = data.verze || {}, t = x => x || 'starší (bez čísla verze)';
+    $('verzeServeru').textContent = 'Sprava.gs: ' + t(v.sprava) + ' · Prijem.gs: ' + t(v.prijem) + ' · Zpracovani.gs: ' + t(v.zpracovani);
+  }
   if (!data) return;
   const s = $('seznam');
   s.innerHTML = data.odesilatele.length ? '' : '<p class="rada">Zatím žádná škola ani firma. Přidejte první nahoře.</p>';
