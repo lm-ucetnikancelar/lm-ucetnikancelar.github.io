@@ -1,5 +1,5 @@
-// VERZE 2026-12-19 14:13 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_ZPRACOVANI = '2026-12-19 14:13';
+// VERZE 2026-12-19 14:32 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_ZPRACOVANI = '2026-12-19 14:32';
 /**
  * LENKA – Zpracovani.gs
  * ----------------------------------------------------------------------------
@@ -305,6 +305,8 @@ const AI_POKYN = [
   'citelnost: dobra = vše jasně čitelné; zhorsena = některé údaje se čtou špatně; spatna = hlavní údaje (částka, datum, dodavatel) nejdou spolehlivě přečíst.',
   'jistota = 0–100, jak moc si jsi jistý správností castka, datum a druh.',
   'problem = krátce česky, co je na dokladu nejasné nebo podezřelé (jinak prázdné).',
+  'pocet_dokladu = kolik SAMOSTATNÝCH dokladů je v souboru (např. dvě účtenky vedle sebe na jedné fotce = 2; víc stránek téže faktury = 1).',
+  'Když je dokladů víc, vytěž jen ten největší / nejčitelnější a do problem napiš, že je na fotce víc dokladů.',
   'stranky = pro každou stránku souboru v pořadí: horni_okraj = kde je horní okraj textu dokladu na stránce, jak je teď uložená',
   '(nahore = je správně, vpravo = text je otočený o 90° doprava, dole = vzhůru nohama, vlevo = otočený o 90° doleva);',
   'ramecek = [ymin, xmin, ymax, xmax] v rozsahu 0–1000 = ohraničení samotného papíru dokladu na stránce, jak je teď uložená (bez stolu a pozadí).',
@@ -327,6 +329,7 @@ const AI_SCHEMA = {
     citelnost: { type: 'STRING', enum: ['dobra', 'zhorsena', 'spatna'] },
     jistota: { type: 'INTEGER' },
     problem: { type: 'STRING' },
+    pocet_dokladu: { type: 'INTEGER' },
     stranky: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
       horni_okraj: { type: 'STRING', enum: ['nahore', 'vpravo', 'dole', 'vlevo'] },
       ramecek: { type: 'ARRAY', items: { type: 'INTEGER' } } }, required: ['horni_okraj', 'ramecek'] } },
@@ -334,7 +337,7 @@ const AI_SCHEMA = {
   required: ['druh', 'datum', 'dodavatel', 'castka', 'citelnost', 'jistota', 'stranky'],
   propertyOrdering: ['druh', 'smlouva', 'datum', 'splatnost', 'duzp', 'dodavatel', 'ico', 'dodavatel_adresa', 'dodavatel_dic',
     'odberatel', 'odberatel_ico', 'odberatel_adresa', 'cislo', 'vs', 'popis', 'castka', 'mena', 'uhrada', 'dph_uvedeno', 'podpis',
-    'polozky', 'citelnost', 'jistota', 'problem', 'stranky'],
+    'polozky', 'citelnost', 'jistota', 'problem', 'pocet_dokladu', 'stranky'],
 };
 
 function aktualniModel_() {
@@ -398,6 +401,7 @@ function kontrolaDokladu_(v, data, index, org) {
   const texty = [];
   let z = 0;
   const cervena = t => { texty.push(t); z = 2; };
+  if (Number(v.pocet_dokladu) > 1) cervena('Na fotce je víc dokladů (' + Number(v.pocet_dokladu) + ') – vraťte odesílateli, ať pošle každý zvlášť');
   const oranzova = t => { texty.push(t); z = Math.max(z, 1); };
 
   if (v.citelnost === 'spatna') cervena('Špatně čitelné');

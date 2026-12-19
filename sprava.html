@@ -277,7 +277,7 @@ function emailyOk(t) { return String(t || '').split(/[\s,;]+/).filter(Boolean).e
 // ---------------------------------------------------------------- zobrazení
 // Verze souborů .gs, se kterými tato Správa počítá (mění se s každou úpravou .gs).
 // Když na serveru běží starší soubor, Správa nahoře upozorní, co vložit.
-const SERVER_VERZE = { sprava: '2026-12-19 14:13', prijem: '2026-12-19 14:13', zpracovani: '2026-12-19 14:13' };
+const SERVER_VERZE = { sprava: '2026-12-19 14:13', prijem: '2026-12-19 14:13', zpracovani: '2026-12-19 14:32' };
 function vykresli() {
   if (data) {
     const v = data.verze || {}, t = x => x || 'starší (bez čísla verze)';
