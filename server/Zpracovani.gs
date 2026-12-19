@@ -202,6 +202,9 @@ async function zpracujDoklad_(ss, dk, radek, data, klic) {
   }
 
   const v = rozpoznejDoklad_(vstup, klic);
+  // Datum v budoucnu bývá špatně přečtené (např. z čísla dokladu) → vzít DUZP, je-li uvedené a rozumné
+  const dnes = Date.now(), d0 = datumZTextu_(v.datum), duzp = datumZTextu_(v.duzp);
+  if (d0 && d0.getTime() - dnes > 2 * 864e5 && duzp && duzp.getTime() - dnes <= 2 * 864e5) v.datum = v.duzp;
   // Druh a způsob úhrady musí souhlasit (paragon placený kartou = Platba kartou)
   if (v.druh === 'hotovost' && v.uhrada === 'kartou') v.druh = 'karta';
   if (v.druh === 'karta' && (!v.uhrada || v.uhrada === 'neuvedeno' || v.uhrada === 'hotove')) v.uhrada = 'kartou';
@@ -284,6 +287,9 @@ const AI_POKYN = [
   '"faktura" = faktura nebo zálohová faktura k úhradě převodem; "predpis" = platební předpis, výzva k platbě, rozpis záloh, platební kalendář;',
   '"jine" = cokoli jiného (dobropis, výpis, potvrzení, smlouva bez platby).',
   'datum = datum vystavení / uskutečnění plnění, splatnost = datum splatnosti, obojí ve formátu RRRR-MM-DD.',
+  'Datum ber jen z údaje, který je jako datum označený (Datum, Datum vystavení, Vystaveno, D.Z.P., DUZP, Datum prodeje) nebo stojí u času nákupu.',
+  'NIKDY ho nečti z čísla dokladu, účtenky, pokladny, transakce ani jiného kódu: např. „Doklad: 26.12.02/01 02/00000031“ je číslo dokladu, ne datum.',
+  'Na paragonu čerpací stanice bývá skutečné datum u D.Z.P. nebo u času. Když se nabízí víc dat, platí datum prodeje / D.Z.P. Doklad nemůže mít datum v budoucnu.',
   'dodavatel = název prodejce / vystavitele, ico = jeho IČO (8 číslic), cislo = číslo dokladu, vs = variabilní symbol.',
   'dodavatel_adresa = sídlo dodavatele, jak je na dokladu; dodavatel_dic = DIČ dodavatele (např. CZ12345678), jen když je uvedené.',
   'odberatel = název odběratele (kupující, objednatel, pro koho je doklad vystavený, u smlouvy druhá smluvní strana), odberatel_ico = jeho IČO,',
