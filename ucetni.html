@@ -145,6 +145,7 @@
       <button data-zalozka="faktury">Faktury <span data-pocet="faktury"></span></button>
       <button data-zalozka="zauctovane">Zaúčtované doklady <span data-pocet="zauctovane"></span></button>
       <button data-zalozka="duplicity" id="zalDuplicity" hidden>Duplicity <span data-pocet="duplicity"></span></button>
+      <button data-zalozka="vracene" id="zalVracene" hidden>Vrácené <span data-pocet="vracene"></span></button>
       <button data-zalozka="mesice">Souhrny</button>
       <button data-zalozka="oznameni">Odeslané e-maily</button>
     </div>
@@ -167,7 +168,6 @@
           <option value="jine">Jiné</option>
           <option value="problem" class="jenKontrola">⚠️ Jen problémové</option>
           <option value="ceka">Ještě nezpracované</option>
-          <option value="vraceno">↩ Vrácené odesílatelům</option>
         </select>
         <input type="search" id="hledat" placeholder="Hledat (číslo, dodavatel…)">
       </div>
@@ -218,13 +218,14 @@ const DRUH = { hotovost: 'Hotovost', karta: 'Platba kartou', faktura: 'Faktura',
 /** Zaplaceno na místě (hotově nebo kartou): neschvaluje se, jen zaúčtuje. */
 const naMiste = druh => druh === 'hotovost' || druh === 'karta';
 let data = null, vyber = [];
-const REZIMY = ['hotovost', 'karta', 'faktury', 'zauctovane', 'duplicity'];
+const REZIMY = ['hotovost', 'karta', 'faktury', 'zauctovane', 'duplicity', 'vracene'];
 let rezim = 'hotovost';
 const RADY = {
   hotovost: 'Paragony a účtenky zaplacené hotově. Po zaúčtování do účetní knihy klepněte pod částkou na <b>Zaúčtovat?</b>, doklad se přesune do Zaúčtovaných.',
   karta: 'Paragony a účtenky zaplacené platební kartou. Po zaúčtování do účetní knihy klepněte pod částkou na <b>Zaúčtovat?</b>, doklad se přesune do Zaúčtovaných.',
   faktury: 'Faktury, předpisy a smlouvy. Nejdřív <b>Schválit k proplacení</b> (odesílatel dostane e-mailem sestavu, denně kolem 15:00 nebo hned tlačítkem dole), po zaúčtování <b>Zaúčtovat?</b>.',
   duplicity: 'Doklady vyřazené jako jisté duplicity (stejné číslo, dodavatel i částka). Nepočítají se do součtů. <b>Smazat trvale</b> je odstraní z evidence i z Disku.',
+  vracene: 'Doklady vrácené odesílatelům k opravě (odešel jim e-mail s důvodem). Nepočítají se do součtů. Opravený doklad odesílatel pošle znovu jako nový. <b>↩ Obnovit</b> vrátí doklad do evidence, <b>Smazat trvale</b> ho odstraní z evidence i z Disku.',
   zauctovane: 'Zaúčtované doklady jsou jen ke čtení. Změna přes <b>✎ Upravit</b>, omyl vrátíte tlačítkem <b>↶ Vrátit mezi nezaúčtované</b>.',
 };
 const otevrene = new Set();
@@ -331,6 +332,9 @@ const czk = d => d.z && typeof d.z.castka === 'number' && (!d.z.mena || d.z.mena
 function vRezimu(d, r) {
   r = r || rezim;
   const z = d.z, zpracovany = z && (z.zpracovani === 'Hotovo' || z.zpracovani === 'Duplicita');
+  const vracen = !!(z && z.vraceno && z.zpracovani === 'Hotovo');
+  if ((r === 'vracene') !== vracen) return false;
+  if (r === 'vracene') return true;
   if ((r === 'duplicity') !== !!(z && z.zpracovani === 'Duplicita')) return false;
   if (r === 'duplicity') return true;
   if (r === 'zauctovane') return !!(z && z.zauctovano);
@@ -353,7 +357,6 @@ function filtruj(rz) {
     if (den < od || den > doo) return false;
     if (kdo && d.kdo !== kdo) return false;
     if (!vRezimu(d, rz)) return false;
-    if (druh === 'vraceno' && !(d.z && d.z.vraceno)) return false;
     if (druh === 'problem' && !(d.z && d.z.zavaznost > 0)) return false;
     if (druh === 'ceka' && d.z && d.z.zpracovani === 'Hotovo') return false;
     if (druh && DRUH[druh] && !(d.z && d.z.druh === druh)) return false;
@@ -375,6 +378,7 @@ function vykresli() {
   $('souhrn').textContent = 'Dokladů: ' + vyber.length + ' · celkem ' + kc(celkem) + (hot ? ' · z toho hotovost ' + kc(hot) : '') + (kar ? ' · kartou ' + kc(kar) : '') + (probl ? ' · ⚠️ problémových: ' + probl : '');
   const dupl = data.doklady.filter(d => d.z && d.z.zpracovani === 'Duplicita');
   $('zalDuplicity').hidden = !dupl.length && rezim !== 'duplicity';
+  $('zalVracene').hidden = !data.doklady.some(d => vRezimu(d, 'vracene')) && rezim !== 'vracene';
   // Počty u záložek: stejný výběr jako seznam (účetní jednotka, období, druh, hledání)
   document.querySelectorAll('[data-pocet]').forEach(el => { const n = filtruj(el.dataset.pocet).length; el.textContent = n ? '(' + n + ')' : ''; });
   $('smazatVse').hidden = rezim !== 'duplicity' || !vyber.length;
@@ -436,7 +440,8 @@ function radekDokladu(d, bezCasu) {
     (mozna && puvodni(d) ? '<button data-a="puvodni">👁 Porovnat s ' + esc(puvodni(d).doklad) + '</button>' : '') +
     (mozna ? '<button class="vratit" data-a="jeduplicita">Je duplicita – vyřadit</button><button data-a="neniduplicita">Není duplicita</button>' : '') +
     (duplicita ? '<button data-a="neniduplicita">Není duplicita</button><button class="vratit" data-a="smazat">🗑 Smazat trvale</button>' : '') +
-    (zpracovano && !duplicita && !vadny ? '<button data-a="upravit">✎ ' + (zauctovano ? 'Upravit' : 'Opravit údaje') + '</button>' : '') +
+    (z && z.vraceno && !duplicita ? '<button data-a="obnovit" title="Vrátit doklad zpět do evidence">↩ Obnovit</button><button class="vratit" data-a="smazat">🗑 Smazat trvale</button>' : '') +
+    (zpracovano && !duplicita && !vadny && !z.vraceno ? '<button data-a="upravit">✎ ' + (zauctovano ? 'Upravit' : 'Opravit údaje') + '</button>' : '') +
     (zauctovano ? '<button data-a="nezauctovat">↶ Vrátit mezi nezaúčtované</button>' : '') +
     (d.stav === 'Hotovo' && !duplicita && !zauctovano && !vadny && !(z && z.vraceno) ? '<button class="vratit" data-a="vratit" title="Vrátit odesílateli s důvodem (pošle se e-mail)">↩ Vrátit</button>' : '') +
     '</div></div>';
@@ -448,8 +453,10 @@ function radekDokladu(d, bezCasu) {
   const sm = na('smazat', ev => {
     const t = ev.target;
     if (!t.dataset.potvrdit) { t.dataset.potvrdit = '1'; t.textContent = 'Opravdu smazat z evidence i Disku? Klepněte znovu'; setTimeout(() => { delete t.dataset.potvrdit; t.textContent = '🗑 Smazat trvale'; }, 5000); return; }
-    volej('ucetni_smazat_duplicity', { doklady: [d.doklad] }, t).then(ok => ok && toast('Duplicita smazána'));
+    if (duplicita) volej('ucetni_smazat_duplicity', { doklady: [d.doklad] }, t).then(ok => ok && toast('Duplicita smazána'));
+    else volej('ucetni_smazat_vracene', { doklady: [d.doklad] }, t).then(ok => ok && toast('Doklad smazán'));
   });
+  na('obnovit', ev => volej('ucetni_obnovit', { doklad: d.doklad }, ev.target).then(ok => ok && toast('Obnoveno – doklad je zpět v evidenci')));
   na('zauctovat', ev => volej('ucetni_zauctovat', { doklady: [d.doklad], ok: true }, ev.target).then(ok => ok && toast('Zaúčtováno – přesunuto do Zaúčtovaných')));
   na('nezauctovat', ev => volej('ucetni_zauctovat', { doklady: [d.doklad], ok: false }, ev.target));
   na('jeduplicita', ev => volej('ucetni_jeduplicita', { doklad: d.doklad }, ev.target).then(ok => ok && toast('Vyřazeno do Duplicit')));
@@ -474,7 +481,7 @@ function formularVraceni(d) {
   f.querySelector('.hlavni').onclick = async ev => {
     const duvod = [f.querySelector('[name=rychle]').value, f.querySelector('[name=duvod]').value.trim()].filter(Boolean).join(' ');
     if (!duvod) { zprava('chyba', 'Vyberte nebo napište důvod vrácení.'); return; }
-    if (await volej('ucetni_vratit', { doklad: d.doklad, duvod }, ev.target)) { otevrene.delete('v' + d.doklad); vykresli(); toast('Vráceno, e-mail odeslán'); }
+    if (await volej('ucetni_vratit', { doklad: d.doklad, duvod }, ev.target)) { otevrene.delete('v' + d.doklad); vykresli(); toast('Vráceno, e-mail odeslán. Doklad je v záložce Vrácené.'); }
   };
   return f;
 }
@@ -592,7 +599,7 @@ function vykresliMesice() {
   const kdo = jednotka(), po = poSouhrnu;
   const per = {}, odes = {};
   data.doklady.forEach(d => {
-    const z = d.z; if (!z || z.zpracovani === 'Duplicita' || (kdo && d.kdo !== kdo)) return;
+    const z = d.z; if (!z || z.zpracovani === 'Duplicita' || z.vraceno || (kdo && d.kdo !== kdo)) return;   // vrácené ani duplicity se nepočítají
     const den = z.datum || d.den; if (!den) return;
     const obd = po === 'rok' ? den.slice(0, 4) : den.slice(0, 7);
     const c = czk(d), druh = DRUH[z.druh] ? z.druh : '';

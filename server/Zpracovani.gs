@@ -1,5 +1,5 @@
-// VERZE 2026-12-19 15:48 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_ZPRACOVANI = '2026-12-19 15:48';
+// VERZE 2026-12-19 15:57 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_ZPRACOVANI = '2026-12-19 15:57';
 /**
  * LENKA – Zpracovani.gs
  * ----------------------------------------------------------------------------
@@ -525,7 +525,7 @@ function najdiDuplicitu_(v, data, index) {
   for (let i = 0; i < data.length; i++) {
     if (i === index) continue;
     const r = data[i];
-    if (String(r[DK.STAV - 1]) !== 'Hotovo') continue;
+    if (String(r[DK.STAV - 1]) !== 'Hotovo' || r[DK.KONTROLA - 1] === 'Vráceno') continue;   // vrácený doklad pošle odesílatel znovu
     const vysledek = porovnejDoklady_(a, udajeZRadku_(r));
     if (vysledek === 'jista') return { doklad: String(r[DK.DOKLAD - 1]), jista: true };
     if (vysledek === 'mozna' && !mozna) mozna = { doklad: String(r[DK.DOKLAD - 1]), jista: false };
@@ -621,10 +621,10 @@ function proveritDuplicity_(ss) {
   const udaje = data.map(udajeZRadku_);
   let cil = null;
   data.forEach((r, j) => {
-    if (String(r[DK.STAV - 1]) !== 'Hotovo' || r[DK.NENI_DUP - 1] || r[DK.ZAUCTOVANO - 1]) return;
+    if (String(r[DK.STAV - 1]) !== 'Hotovo' || r[DK.NENI_DUP - 1] || r[DK.ZAUCTOVANO - 1] || r[DK.KONTROLA - 1] === 'Vráceno') return;
     let mozna = '';
     for (let i = 0; i < j; i++) {
-      if (String(data[i][DK.STAV - 1]) !== 'Hotovo') continue;
+      if (String(data[i][DK.STAV - 1]) !== 'Hotovo' || data[i][DK.KONTROLA - 1] === 'Vráceno') continue;
       const v = porovnejDoklady_(udaje[j], udaje[i]);
       const puvodni = String(data[i][DK.DOKLAD - 1]);
       if (v === 'jista') {
@@ -738,7 +738,7 @@ function mesicniSouhrn_(ss) {
   const mesice = {}, odes = {};
   if (dk && dk.getLastRow() > 1) {
     dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length).getValues().forEach(r => {
-      if (!r[DK.DOKLAD - 1] || r[DK.STAV - 1] === 'Duplicita') return;   // vyřazené duplicity se nepočítají
+      if (!r[DK.DOKLAD - 1] || r[DK.STAV - 1] === 'Duplicita' || r[DK.KONTROLA - 1] === 'Vráceno') return;   // vyřazené duplicity a vrácené doklady se nepočítají
       const d = r[DK.DATUM - 1] instanceof Date ? r[DK.DATUM - 1] : (r[DK.PRIJATO - 1] instanceof Date ? r[DK.PRIJATO - 1] : null);
       if (!d) return;
       const mesic = Utilities.formatDate(d, tz, 'yyyy-MM');
@@ -1223,14 +1223,30 @@ function nastavZauctovani_(doklady, ok) {
 }
 
 /** Účetní: vyřazené duplicity trvale smaže z evidence (listy) i z Disku. Jiné doklady nesmaže. */
-function smazatDuplicity_(doklady) {
+function smazatDuplicity_(doklady) { return smazatDoklady_(doklady, r => r[DK.STAV - 1] === 'Duplicita'); }
+
+/** Vrácený doklad zpět do evidence (zruší „Vráceno“). */
+function obnovitVraceny_(p) {
+  const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+  const dk = pripravListDoklady_(ss);
+  if (dk.getLastRow() < 2) throw new Error('Doklad nenalezen.');
+  const i = dk.getRange(2, DK.DOKLAD, dk.getLastRow() - 1, 1).getValues().findIndex(r => String(r[0]) === String(p.doklad));
+  if (i < 0) throw new Error('Doklad nenalezen.');
+  if (dk.getRange(i + 2, DK.KONTROLA).getValue() !== 'Vráceno') return;
+  dk.getRange(i + 2, DK.KONTROLA).setValue('');
+  dk.getRange(i + 2, DK.KONTROLA_DNE).setValue('');
+  mesiceZastarale_();
+}
+
+/** Smaže doklady z evidence i z Disku (jen ty, které splňují podmínku – duplicita, vrácený). */
+function smazatDoklady_(doklady, podminka) {
   const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
   const dk = pripravListDoklady_(ss);
   if (dk.getLastRow() < 2) return 0;
   const hledane = new Set((doklady || []).map(String));
   const data = dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length).getValues();
   const smazat = [];
-  data.forEach((r, i) => { if (hledane.has(String(r[DK.DOKLAD - 1])) && r[DK.STAV - 1] === 'Duplicita') smazat.push({ i, r }); });
+  data.forEach((r, i) => { if (hledane.has(String(r[DK.DOKLAD - 1])) && podminka(r)) smazat.push({ i, r }); });
   const auth = { method: 'delete', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } };
   smazat.forEach(({ r }) => {
     [r[DK.SOUBOR - 1], r[DK.ORIGINAL - 1]].map(idZOdkazu_).filter((id, k, a) => id && a.indexOf(id) === k)

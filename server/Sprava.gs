@@ -1,5 +1,5 @@
-// VERZE 2026-12-19 15:31 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_SPRAVA = '2026-12-19 15:31';
+// VERZE 2026-12-19 15:57 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_SPRAVA = '2026-12-19 15:57';
 /**
  * LENKA – Sprava.gs
  * ----------------------------------------------------------------------------
@@ -433,6 +433,16 @@ function apiUcetni_(p) {
     case 'ucetni_vratit': {
       const lock = LockService.getScriptLock(); lock.waitLock(30 * 1000);
       try { vratitDoklad_(p); } finally { lock.releaseLock(); }
+      break;
+    }
+    case 'ucetni_obnovit': {
+      const lock = LockService.getScriptLock(); lock.waitLock(30 * 1000);
+      try { obnovitVraceny_(p); } finally { lock.releaseLock(); }
+      break;
+    }
+    case 'ucetni_smazat_vracene': {
+      const lock = LockService.getScriptLock(); lock.waitLock(30 * 1000);
+      try { smazatDoklady_((p.doklady || []).slice(0, 500), r => r[DK.KONTROLA - 1] === 'Vráceno'); } finally { lock.releaseLock(); }
       break;
     }
     case 'ucetni_jeduplicita': {
