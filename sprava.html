@@ -305,7 +305,7 @@ function vykresli() {
       (osoby.map((x, i) => '<div class="org-osoba"><span>👤 ' + esc(x.jmeno) +
         (x.email ? ' <small style="color:#666">· ' + esc(x.email) + '</small>' : '') + '</span>' +
         (x.email && o.aktivni ? '<button data-poslat="' + i + '" title="Poslat e-mailem odkaz a návod" style="color:#13253d">✉️ ' + (x.odeslano ? 'poslat znovu' : 'poslat odkaz') + '</button>' : '') +
-        (x.odeslano ? '<small style="color:#1e7d32;white-space:nowrap" title="Odkaz s návodem naposledy odeslán ' + esc(x.odeslano) + '">✓ odesláno ' + esc(x.odeslano) + '</small>' : '') +
+        (x.odeslano ? '<small style="color:#1e7d32;white-space:nowrap" title="Odkaz s návodem naposledy odeslán ' + esc(x.odeslano) + '">✓ ' + esc(x.odeslano) + '</small>' : '') +
         '<button data-osoba="' + i + '" title="Odebrat">✕ odebrat</button></div>').join('') ||
         '<p class="rada" style="margin:2px 0">Zatím nikdo. Přidejte je tady, nebo se přidají sami na odkazu organizace.</p>') +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px"><input type="text" data-a="osJmeno" placeholder="Jméno Příjmení" style="flex:2;min-width:140px">' +
