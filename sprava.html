@@ -132,6 +132,9 @@
 <script>
 'use strict';
 const p = parametry('lenka-sprava');
+// Verze souborů .gs, se kterými tato Správa počítá (mění se s každou úpravou .gs).
+// Když na serveru běží starší soubor, Správa nahoře upozorní, co vložit.
+const SERVER_VERZE = { sprava: '2026-12-19 14:13', prijem: '2026-12-19 14:13', zpracovani: '2026-12-19 14:32' };
 let data = null;
 const otevreneOrg = new Set();   // rozbalená organizace (vždy nejvýš jedna, zůstane rozbalená po obnovení seznamu)
 const prejmenovano = new Set();
@@ -275,17 +278,14 @@ function icoOk(c) { c = ('00000000' + c).slice(-8); let s = 0; for (let i = 0; i
 function emailyOk(t) { return String(t || '').split(/[\s,;]+/).filter(Boolean).every(e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)); }
 
 // ---------------------------------------------------------------- zobrazení
-// Verze souborů .gs, se kterými tato Správa počítá (mění se s každou úpravou .gs).
-// Když na serveru běží starší soubor, Správa nahoře upozorní, co vložit.
-const SERVER_VERZE = { sprava: '2026-12-19 14:13', prijem: '2026-12-19 14:13', zpracovani: '2026-12-19 14:32' };
 function vykresli() {
   if (data) {
     const v = data.verze || {}, t = x => x || 'starší (bez čísla verze)';
     $('verzeServeru').textContent = 'Sprava.gs: ' + t(v.sprava) + ' · Prijem.gs: ' + t(v.prijem) + ' · Zpracovani.gs: ' + t(v.zpracovani);
     const stare = [['sprava', 'Sprava.gs'], ['prijem', 'Prijem.gs'], ['zpracovani', 'Zpracovani.gs']]
-      .filter(([k]) => (v[k] || '') < SERVER_VERZE[k]).map(([k, n]) => n + ' (na serveru ' + t(v[k]) + ', má být ' + SERVER_VERZE[k] + ')');
+      .filter(([k]) => (v[k] || '') < SERVER_VERZE[k]).map(([k, n]) => n + (v[k] ? ' (na serveru ' + v[k] + ', má být ' + SERVER_VERZE[k] + ')' : ' (má být ' + SERVER_VERZE[k] + ')'));
     $('staryServer').hidden = !stare.length;
-    $('staryServer').textContent = stare.length ? '⚠️ Na serveru běží starší ' + stare.join(', ') +
+    $('staryServer').textContent = stare.length ? '⚠️ Na serveru běží starší ' + (stare.length > 1 ? 'soubory: ' : 'soubor ') + stare.join(', ') +
       '. Vložte nové soubory do Apps Scriptu → Ctrl+S → Implementovat → Spravovat implementace → ✎ → Nová verze → Implementovat.' : '';
   }
   if (!data) return;
