@@ -467,7 +467,7 @@ function formularVraceni(d) {
   const f = document.createElement('div'); f.className = 'uprava';
   f.innerHTML = '<div class="cela"><label>Důvod vrácení (přijde odesílateli e-mailem i s dokladem)</label>' +
     '<select name="rychle"><option value="">– vyberte nebo napište níže –</option><option>Doklad je nečitelný, pošlete prosím znovu ostřejší fotku.</option>' +
-    '<option>Na fotce chybí část dokladu.</option><option>Nejde o účetní doklad.</option><option>Chybí podpis nebo razítko.</option></select>' +
+    '<option>Na fotce chybí část dokladu.</option><option' + (/víc dokladů/.test((d.z && d.z.upozorneni) || '') ? ' selected' : '') + '>Na jedné fotce je víc dokladů. Vyfoťte a pošlete prosím každý doklad zvlášť.</option><option>Nejde o účetní doklad.</option><option>Chybí podpis nebo razítko.</option></select>' +
     '<input type="text" name="duvod" placeholder="Vlastní důvod nebo doplnění"></div>' +
     '<div class="cela"><button class="tlacitko hlavni male">↩ Vrátit a poslat e-mail</button><button class="tlacitko vedlejsi male" type="button" data-zavrit>Zavřít</button></div>';
   f.querySelector('[data-zavrit]').onclick = () => { otevrene.delete('v' + d.doklad); vykresli(); };
