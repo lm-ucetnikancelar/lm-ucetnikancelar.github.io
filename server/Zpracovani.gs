@@ -1,5 +1,5 @@
-// VERZE 2026-12-19 14:32 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_ZPRACOVANI = '2026-12-19 14:32';
+// VERZE 2026-12-19 14:42 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_ZPRACOVANI = '2026-12-19 14:42';
 /**
  * LENKA – Zpracovani.gs
  * ----------------------------------------------------------------------------
@@ -204,9 +204,10 @@ async function zpracujDoklad_(ss, dk, radek, data, klic) {
   }
 
   const v = rozpoznejDoklad_(vstup, klic);
-  // Datum v budoucnu bývá špatně přečtené (např. z čísla dokladu) → vzít DUZP, je-li uvedené a rozumné
+  // Datum v budoucnu nebo starší než rok bývá špatně přečtené (např. z čísla dokladu) → vzít DUZP, je-li uvedené a rozumné
   const dnes = Date.now(), d0 = datumZTextu_(v.datum), duzp = datumZTextu_(v.duzp);
-  if (d0 && d0.getTime() - dnes > 2 * 864e5 && duzp && duzp.getTime() - dnes <= 2 * 864e5) v.datum = v.duzp;
+  const rozumne = d => d && d.getTime() - dnes <= 2 * 864e5 && dnes - d.getTime() <= 365 * 864e5;
+  if (d0 && !rozumne(d0) && rozumne(duzp)) v.datum = v.duzp;   // i datum starší než rok (špatně přečtený rok)
   // Druh a způsob úhrady musí souhlasit (paragon placený kartou = Platba kartou)
   if (v.druh === 'hotovost' && v.uhrada === 'kartou') v.druh = 'karta';
   if (v.druh === 'karta' && (!v.uhrada || v.uhrada === 'neuvedeno' || v.uhrada === 'hotove')) v.uhrada = 'kartou';
@@ -549,23 +550,37 @@ function udajeProDuplicitu_(u) {
     dod,
     cislo,
     cisliceCisla: cislo.replace(/\D/g, '').replace(/^0+/, ''),
+    slova: bez(u.dodavatel).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !OBECNA_SLOVA.has(w)),
     otisk: String(u.otisk || ''),
   };
 }
 
 /** 'jista' = stejný doklad (vyřadí se), 'mozna' = podezřelý (jen se označí), null = různé doklady. */
+// Obecná slova v názvu dodavatele, podle kterých se doklady nespojují
+const OBECNA_SLOVA = new Set(['cerpaci', 'stanice', 'obchod', 'prodejna', 'spol', 'sro', 'czech', 'republic', 'republika', 'ceska',
+  'group', 'shop', 'market', 'trade', 'service', 'servis', 'centrum', 'the', 'and', 'pro']);
 function porovnejDoklady_(a, b) {
   if (a.otisk && a.otisk === b.otisk) return 'jista';                       // úplně stejný soubor
   if (a.castka === null || b.castka === null || Math.abs(a.castka - b.castka) > 0.01) return null;
+  // Dodavatel: stejné IČO, stejný/obsažený název, nebo společné výrazné slovo (Tank ONO × ČS ONO OSTROV)
   const dodavatel = (a.ico && a.ico === b.ico) ||
-    (a.dod.length >= 3 && b.dod.length >= 3 && (a.dod === b.dod || a.dod.indexOf(b.dod) >= 0 || b.dod.indexOf(a.dod) >= 0));
-  const cislo = (a.cislo && a.cislo === b.cislo) || (a.cisliceCisla.length >= 3 && a.cisliceCisla === b.cisliceCisla);
+    (a.dod.length >= 3 && b.dod.length >= 3 && (a.dod === b.dod || a.dod.indexOf(b.dod) >= 0 || b.dod.indexOf(a.dod) >= 0)) ||
+    a.slova.some(w => b.slova.indexOf(w) >= 0);
+  // Číslo: stejné, stejné číslice, nebo jedno obsahuje číslice druhého (AI někdy přidá k číslu datum či pokladnu)
+  const kratsi = a.cisliceCisla.length <= b.cisliceCisla.length ? a.cisliceCisla : b.cisliceCisla;
+  const delsi = kratsi === a.cisliceCisla ? b.cisliceCisla : a.cisliceCisla;
+  const cislo = (a.cislo && a.cislo === b.cislo) || (a.cisliceCisla.length >= 3 && a.cisliceCisla === b.cisliceCisla) ||
+    (kratsi.length >= 5 && delsi.indexOf(kratsi) >= 0);
   const jinaCisla = a.cislo && b.cislo && !cislo;
-  const den = a.den !== null && b.den !== null && Math.abs(a.den - b.den) <= 1;
+  const rozdil = a.den !== null && b.den !== null ? Math.abs(a.den - b.den) : null;
+  const den = rozdil !== null && rozdil <= 1;
+  const blizko = rozdil !== null && rozdil <= 7;
+  const divneDatum = rozdil === null || rozdil > 400;                         // chybí nebo nejspíš špatně přečtený rok
   if (cislo && (dodavatel || den)) return 'jista';                            // stejné číslo + částka + (dodavatel nebo den)
   if (dodavatel && den && !jinaCisla) return 'jista';                         // stejný dodavatel, den, částka; číslo chybí
-  if (dodavatel && den) return 'mozna';                                       // liší se jen číslo – možná dvě stejné útraty
+  if (dodavatel && (den || blizko || divneDatum)) return 'mozna';             // jinak přečtené číslo nebo datum
   if (cislo) return 'mozna';
+  if (den && a.castka >= 100) return 'mozna';                                // stejná částka týž den, dodavatel přečtený jinak
   return null;
 }
 
