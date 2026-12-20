@@ -1,5 +1,5 @@
-// VERZE 2026-12-19 15:57 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_SPRAVA = '2026-12-19 15:57';
+// VERZE 2026-12-20 12:40 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_SPRAVA = '2026-12-20 12:40';
 /**
  * LENKA – Sprava.gs
  * ----------------------------------------------------------------------------
@@ -605,7 +605,7 @@ function posliOdkazOsobe_(sh, r, jmeno, email) {
     '<h3 style="margin:20px 0 6px">Aby šel doklad přečíst</h3><ul style="padding-left:20px;margin:0">' +
       li('Celý doklad v záběru, všechny 4 rohy, rovně shora, dobré světlo bez stínu a odlesku.') +
       li('Fakturu v PDF můžete poslat přímo jako PDF, ne jako fotku obrazovky.') +
-      li('Originál si nechte, dokud účetní nepotvrdí, že je vše v pořádku.') + '</ul>' +
+      li('Originální doklad předáte účetní na konci měsíce.') + '</ul>' +
     '<h3 style="margin:20px 0 6px">Jak poslat doklad</h3><ol style="padding-left:20px;margin:0">' +
       li('Klepněte na <b>📷 Vyfotit nový doklad</b>, nebo <b>🖼️ Vybrat z galerie nebo PDF</b>.') +
       li('Další list téže faktury, doklad z terminálu při placení kartou nebo další část dlouhé účtenky → <b>📷 Další stránka TOHOTO dokladu</b>.') +
@@ -618,7 +618,7 @@ function posliOdkazOsobe_(sh, r, jmeno, email) {
     '<p style="color:#666;font-size:12px;margin-top:26px">Zpráva je odeslána automaticky z aplikace Doklady LM. S dotazy se obraťte na účetní.</p></div>';
   const text = 'Dobrý den,\n\nExterní účetní Vás přidala jako odesílatele dokladů za ' + org + '.\n\nOtevřete v telefonu tento odkaz: ' + odkaz +
     '\n\nNa stránce rozklikněte „Přidat na plochu telefonu“ a postupujte podle návodu. Vaše jméno ' + jmeno + ' je už vyplněné.' +
-    '\nDoklad: Vyfotit nový doklad → Odeslat a ukončit. Každý doklad zvlášť. Fotka má 2–5 MB, s malým datovým limitem posílejte na Wi-Fi.\n\nS dotazy se obraťte na účetní.';
+    '\nDoklad: Vyfotit nový doklad → Odeslat a ukončit. Každý doklad zvlášť. Originální doklad předáte účetní na konci měsíce. Fotka má 2–5 MB, s malým datovým limitem posílejte na Wi-Fi.\n\nS dotazy se obraťte na účetní.';
   MailApp.sendEmail({ to: email, subject: 'Posílání dokladů externí účetní – ' + org, body: text, htmlBody: html, name: 'LM účetní kancelář' });
   try { pripravListOznameni_(sh.getParent()).appendRow([new Date(), org, email, 'Odkaz pro odesílání: ' + jmeno, '', '']); } catch (x) { /* záznam není nutný */ }
 }
