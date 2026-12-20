@@ -305,6 +305,26 @@ function ocisti(d) {
   });
   return d;
 }
+/** Dokud se nějaký doklad zpracovává, stránka se sama obnovuje (každých 30 s, nejdéle 30 min). Nepřekáží rozepsané úpravě. */
+let hlidac = null, hlidaniOd = 0;
+function cekajici() {
+  return (data && data.doklady || []).filter(d => !(d.z && (d.z.zpracovani === 'Hotovo' || d.z.zpracovani === 'Duplicita' || /^Chyba/.test(d.z.zpracovani || ''))) && !/^Chyba/.test(d.stav || '')).length;
+}
+function hlidejZpracovani() {
+  clearTimeout(hlidac); hlidac = null;
+  const n = cekajici(), info = $('zpracovavaSe');
+  if (!n) { hlidaniOd = 0; if (info) info.remove(); return; }
+  if (!hlidaniOd) hlidaniOd = Date.now();
+  if (Date.now() - hlidaniOd > 30 * 60 * 1000) { if (info) info.remove(); return; }
+  const text = '⏳ ' + n + (n === 1 ? ' doklad se zpracovává' : n < 5 ? ' doklady se zpracovávají' : ' dokladů se zpracovává') + ' – seznam se obnoví sám.';
+  if (info) info.textContent = text;
+  else $('zprava').insertAdjacentHTML('afterend', '<p class="rada" id="zpracovavaSe" style="margin:4px 0 8px">' + text + '</p>');
+  hlidac = setTimeout(function znovu() {
+    const pise = document.querySelector('.uprava') || ['INPUT', 'TEXTAREA', 'SELECT'].includes((document.activeElement || {}).tagName) && document.activeElement.closest('#seznam, #nahled');
+    if (document.hidden || pise || nacita > 0) { hlidac = setTimeout(znovu, 10000); return; }
+    volej('ucetni_prehled');
+  }, 30000);
+}
 async function volej(akce, extra, tlacitko) {
   if (tlacitko) tlacitko.disabled = true;
   if (!nacita++ && !data) zprava('info', 'Načítám doklady ze serveru…');
@@ -317,6 +337,7 @@ async function volej(akce, extra, tlacitko) {
     zprava('', '');
     stavServeru();
     vykresli();
+    hlidejZpracovani();
     return true;
   } catch (e) {
     zprava('chyba', e.message || String(e));
