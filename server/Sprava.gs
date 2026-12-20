@@ -1,5 +1,5 @@
-// VERZE 2026-12-20 21:00 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_SPRAVA = '2026-12-20 21:00';
+// VERZE 2026-12-20 21:10 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_SPRAVA = '2026-12-20 21:10';
 /**
  * LENKA – Sprava.gs
  * ----------------------------------------------------------------------------
@@ -648,6 +648,8 @@ function posliOdkazUcetni_(email) {
     '<p>posíláme odkaz do aplikace <b>Doklady účetní</b>. Najdete v ní všechny doklady, které Vám školy a firmy posílají z telefonu: ' +
       'přečtené údaje (dodavatel, číslo, datum, částka), náhled dokladu, kontrolu, schvalování faktur k proplacení a měsíční souhrny.</p>' +
     '<p style="margin:24px 0"><a href="' + e(odkaz) + '" style="background:#ba9344;color:#fff;text-decoration:none;padding:14px 24px;border-radius:10px;font-weight:bold;display:inline-block">💻 Otevřít aplikaci Doklady účetní</a></p>' +
+    h3('Odesílatelé') + '<p style="margin:0">Pod ⚙️ vpravo nahoře přidáte u každé školy lidi, kteří Vám posílají doklady: jméno, e-mail a <b>Přidat a poslat odkaz</b>. ' +
+      'Člověku hned přijde e-mail s osobním odkazem a návodem, jak doklady fotit a posílat. Tamtéž si můžete nastavit krátké zkratky škol a osob.</p>' +
     h3('Poprvé (jen jednou)') + '<ol style="padding-left:20px;margin:0">' +
       li('Otevřete tento e-mail <b>v počítači</b> a klepněte na tlačítko výše. Nejlépe v prohlížeči <b>Chrome</b> nebo <b>Edge</b>.') +
       li('Nainstalujte si aplikaci: v adresním řádku vpravo klepněte na ikonu <b>Instalovat</b> (počítač se šipkou nebo ⊕) → <b>Instalovat</b>. ' +
@@ -662,13 +664,11 @@ function posliOdkazUcetni_(email) {
       li('Po zaúčtování do účetní knihy klepněte pod částkou na <b>Zaúčtovat?</b>, doklad se přesune do Zaúčtovaných.') +
       li('Špatný doklad vrátíte odesílateli tlačítkem <b>↩ Vrátit odesílateli</b> s důvodem, odesílatel dostane e-mail.') +
       li('<b>Souhrny</b> ukazují součty po měsících a letech, <b>Odeslané e-maily</b> co aplikace komu poslala.') + '</ul>' +
-    h3('Odesílatelé') + '<p style="margin:0">Pod ⚙️ vpravo nahoře přidáte u každé školy lidi, kteří Vám posílají doklady: jméno, e-mail a <b>Přidat a poslat odkaz</b>. ' +
-      'Člověku hned přijde e-mail s osobním odkazem a návodem, jak doklady fotit a posílat. Tamtéž si můžete nastavit krátké zkratky škol a osob.</p>' +
     '<p style="margin-top:22px">Odkaz je určený jen pro Vás, dál ho prosím neposílejte.</p>' +
     '<p style="color:#666;font-size:12px;margin-top:26px">Zpráva je odeslána automaticky ze Správy aplikace Doklady LM.</p></div>';
   const text = 'Dobrý den,\n\nposíláme odkaz do aplikace Doklady účetní (přehled, kontrola a schvalování dokladů od škol):\n' + odkaz +
-    '\n\nPoprvé: otevřete odkaz v počítači v Chrome nebo Edge a v adresním řádku klepněte na ikonu Instalovat. Náhledy dokladů se zobrazí, když je prohlížeč přihlášený Google účtem se sdílenou složkou dokladů.' +
-    '\nOdesílatele přidáte pod ⚙️ vpravo nahoře (jméno, e-mail, Přidat a poslat odkaz).\n\nOdkaz je určený jen pro Vás, dál ho prosím neposílejte.';
+    '\n\nOdesílatele přidáte pod ⚙️ vpravo nahoře (jméno, e-mail, Přidat a poslat odkaz).\n\nPoprvé: otevřete odkaz v počítači v Chrome nebo Edge a v adresním řádku klepněte na ikonu Instalovat. Náhledy dokladů se zobrazí, když je prohlížeč přihlášený Google účtem se sdílenou složkou dokladů.' +
+    '\n\nOdkaz je určený jen pro Vás, dál ho prosím neposílejte.';
   MailApp.sendEmail({ to: email, subject: 'Aplikace Doklady účetní – odkaz a návod', body: text, htmlBody: html, name: 'LM účetní kancelář' });
   try { pripravListOznameni_(SpreadsheetApp.openById(prop_('SPREADSHEET_ID'))).appendRow([new Date(), 'Účetní', email, 'Odkaz do aplikace Doklady účetní', '', '']); } catch (x) { /* záznam není nutný */ }
 }
