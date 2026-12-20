@@ -248,6 +248,7 @@ if (!p.s || !p.u) {
   $('odesBtn').onclick = () => {
     if ($('odesBtn').classList.contains('aktivni')) { document.querySelector('[data-zalozka="' + rezim + '"]').click(); return; }
     document.querySelectorAll('[data-zalozka]').forEach(x => x.classList.remove('aktivni'));
+    vyprazdniPanel();
     $('z-doklady').hidden = true; ['mesice', 'oznameni'].forEach(x => { $('z-' + x).hidden = true; });
     $('z-odesilatele').hidden = false; $('odesBtn').classList.add('aktivni');
   };
@@ -256,6 +257,7 @@ if (!p.s || !p.u) {
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) volej('ucetni_prehled'); });
   document.querySelectorAll('[data-zalozka]').forEach(b => b.onclick = () => {
+    if (!b.classList.contains('aktivni')) vyprazdniPanel();   // jiná záložka = prázdný pravý panel
     document.querySelectorAll('[data-zalozka]').forEach(x => x.classList.toggle('aktivni', x === b));
     const z = b.dataset.zalozka, seznamovy = REZIMY.indexOf(z) >= 0;
     if (seznamovy) { rezim = z; vykresli(); }
@@ -337,6 +339,7 @@ async function volej(akce, extra, tlacitko) {
     zprava('', '');
     stavServeru();
     vykresli();
+    obnovPanel();
     hlidejZpracovani();
     return true;
   } catch (e) {
@@ -558,10 +561,10 @@ function nahled(d, original) {
     box.querySelectorAll('[data-v=u],[data-v=o]').forEach(b => b.classList.toggle('aktivni', (b.dataset.v === 'o') === !!o));
   };
   if (!siroky) box.onclick = e => { if (e.target === box) zavriNahled(); };
-  box.querySelector('[data-v=x]').onclick = () => { zavriNahled(); if (siroky) { panel.innerHTML = '<div class="prazdny">Klepněte na doklad vlevo,<br>zobrazí se tady.</div>'; vybrany = ''; oznacVybrany(); } };
+  box.querySelector('[data-v=x]').onclick = vyprazdniPanel;
   if (orig) { box.querySelector('[data-v=u]').onclick = () => ukaz(false); box.querySelector('[data-v=o]').onclick = () => ukaz(true); }
   ukaz(original && orig);
-  vybrany = d.doklad; oznacVybrany();
+  vybrany = d.doklad; panelStav = { url: upr, original: !!(original && orig) }; oznacVybrany();
 }
 /** Původní doklad, jehož je tento duplicitou (podle upozornění „… už je jako D00012“). */
 function puvodni(d) {
@@ -582,6 +585,21 @@ function oznacVybrany() {
   document.querySelectorAll('#seznam .dok').forEach(x => x.classList.toggle('vybrany', x.querySelector('.n') && x.querySelector('.n').textContent === vybrany));
 }
 function zavriNahled() { const n = $('nahled'); if (n) n.remove(); }
+/** Pravý panel zpět do prázdného stavu (při ✕, přepnutí záložky nebo když doklad zmizel). */
+var panelStav = null;
+function vyprazdniPanel() {
+  zavriNahled();
+  const panel = $('panel');
+  if (panel) panel.innerHTML = '<div class="prazdny">Klepněte na doklad vlevo,<br>zobrazí se tady.</div>';
+  vybrany = ''; panelStav = null; oznacVybrany();
+}
+/** Po obnovení dat: náhled se zavře, když doklad zmizel; při změně souboru se načte znovu. */
+function obnovPanel() {
+  if (!vybrany || !panelStav) return;
+  const d = data.doklady.find(x => x.doklad === vybrany);
+  if (!d) vyprazdniPanel();
+  else if (d.url !== panelStav.url) nahled(d, panelStav.original);
+}
 
 let poSouhrnu = 'mesic';
 /** Přepínač účetní jednotky nahoře: platí pro všechny záložky. */
