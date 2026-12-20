@@ -99,8 +99,10 @@
       <button class="tlacitko vedlejsi male" id="aiZnovu" hidden>Zkusit znovu doklady s chybou</button>
       <p class="rada">Klíč zdarma: <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> → přihlásit se Google účtem → <b>Create API key</b> → zkopírovat. Bezplatná úroveň má denní limit; co se nestihne, zpracuje se automaticky další den.</p>
       <h2>Odkaz pro účetní</h2>
-      <p class="rada">Aplikace pro účetní (notebook i telefon): přehled dokladů, kontrola hotovosti, oprava údajů, měsíční součty.</p>
-      <button class="tlacitko zlate" id="ucetniPoslat">📤 Připravit odkaz pro účetní</button>
+      <p class="rada">Aplikace Doklady účetní (počítač i telefon): přehled dokladů, kontrola, schvalování, měsíční souhrny. Účetní přijde e-mail s odkazem a návodem na první nastavení a práci s aplikací (odesílá server, ne Váš Gmail).</p>
+      <input type="text" inputmode="email" id="ucetniEmail" placeholder="E-mail účetní" autocomplete="off">
+      <button class="tlacitko zlate" id="ucetniPoslat">✉️ Poslat odkaz s návodem</button>
+      <p class="kdo" id="ucetniStav"></p>
       <button class="tlacitko vedlejsi male" id="ucetniKopirovat">Kopírovat odkaz</button>
       <button class="tlacitko vedlejsi male" id="ucetniNovy">Nový odkaz (starý přestane fungovat)</button>
       <h2>Max. velikost jednoho souboru (MB)</h2>
@@ -134,7 +136,7 @@
 const p = parametry('lenka-sprava');
 // Verze souborů .gs, se kterými tato Správa počítá (mění se s každou úpravou .gs).
 // Když na serveru běží starší soubor, Správa nahoře upozorní, co vložit.
-const SERVER_VERZE = { sprava: '2026-12-20 12:40', prijem: '2026-12-19 14:13', zpracovani: '2026-12-19 15:57' };
+const SERVER_VERZE = { sprava: '2026-12-20 21:00', prijem: '2026-12-19 14:13', zpracovani: '2026-12-19 15:57' };
 let data = null;
 const otevreneOrg = new Set();   // rozbalená organizace (vždy nejvýš jedna, zůstane rozbalená po obnovení seznamu)
 const prejmenovano = new Set();
@@ -229,10 +231,9 @@ if (!p.s || !p.a) {
     if (ok) { $('nulovatPotvrzeni').value = ''; $('nulovat').disabled = true; $('nulovatOrg').checked = false; toast(data.hlaska || 'Vynulováno'); zprava('ok', data.hlaska || 'Vynulováno'); }
   };
   $('ulozitMax').onclick = async ev => { if (await volej('sprava_max', { mb: $('maxMb').value }, ev.target)) toast('Uloženo'); };
-  $('ucetniPoslat').onclick = async () => {
+  $('ucetniPoslat').onclick = async ev => {
     if (!data || !data.ucetni) return;
-    const text = 'Dobrý den, zde je odkaz na přehled přijatých dokladů. Otevřete ho v počítači i v telefonu a nainstalujte si ho jako aplikaci: ' + data.ucetni;
-    await posli(text, 'Přehled dokladů', '');
+    if (await volej('sprava_ucetni_poslat', { email: $('ucetniEmail').value }, ev.target) && data.hlaska) { toast(data.hlaska); zprava('ok', data.hlaska); }
   };
   $('ucetniKopirovat').onclick = ev => data && kopiruj(data.ucetni, ev.target);
   const un = $('ucetniNovy');
@@ -407,6 +408,8 @@ function vykresli() {
   $('slozkaOdkaz').innerHTML = data.slozka ? '📁 <a target="_blank" href="' + esc(data.slozka.url) + '">Otevřít složku „' + esc(data.slozka.nazev) + '“</a>' : '';
   $('slozkaTed').innerHTML = data.slozka ? 'Teď: <a target="_blank" href="' + esc(data.slozka.url) + '">' + esc(data.slozka.nazev) + '</a>' : '⚠️ Složka není dostupná, zvolte ji.';
   if (document.activeElement !== $('maxMb')) $('maxMb').value = data.maxMb;
+  if (document.activeElement !== $('ucetniEmail') && !$('ucetniEmail').value) $('ucetniEmail').value = data.ucetniEmail || '';
+  $('ucetniStav').textContent = data.ucetniOdeslano ? '✓ Naposledy odesláno ' + data.ucetniOdeslano + (data.ucetniEmail ? ' na ' + data.ucetniEmail : '') : '';
   const ai = data.ai;
   if (ai) {
     $('aiStav').innerHTML = ai.klic ? '✅ Zapnuto (' + esc(ai.model) + '). Zpracováno: ' + ai.hotovo + ', čeká: ' + ai.ceka + ', s chybou: ' + ai.chyby +
