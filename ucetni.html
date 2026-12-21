@@ -79,6 +79,10 @@
     .dok.z1 { border-left-color: #e8a33a; background: #fffaf0; }
     .dok.z2 { border-left-color: #d1453b; background: #fff4f3; }
     .dok.ok { border-left-color: #3c9a52; }
+    /* Seznam dokladů: střídavé podbarvení a zřetelná linka mezi doklady */
+    #seznam .dok { border-bottom: 1px solid #c9d3de; }
+    #seznam .dok.sudy:not(.z1):not(.z2) { background: #edf2f8; }
+    #seznam .dok:hover:not(.z1):not(.z2) { background: #e2eaf4; }
     .dok .r1 { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
     .dok .c { font-variant-numeric: tabular-nums; color: var(--seda); min-width: 40px; }
     .dok .n { font-weight: 700; }
@@ -440,12 +444,12 @@ function vykresli() {
   if (razeni === 'cislo') vyber.sort((a, b) => cislo(a).localeCompare(cislo(b)) || poradi.get(b) - poradi.get(a));
   else if (razeni.indexOf('prijato') === 0) vyber.sort((a, b) => smer * (poradi.get(a) - poradi.get(b)));
   else vyber.sort((a, b) => smer * (plneni(b).localeCompare(plneni(a)) || poradi.get(a) - poradi.get(b)));
-  let den = '';
+  let den = '', pruh = 0;
   vyber.forEach(d => {
     const nadpis = razeni === 'cislo' ? ({ H: 'Hotovost', K: 'Platby kartou', F: 'Faktury a předpisy' }[cislo(d).charAt(0)] || 'Bez čísla')
       : razeni.indexOf('prijato') === 0 ? 'Přijato ' + dt(d.den) : (zprac(d) ? 'Zdanitelné plnění ' : 'Přijato ') + dt(plneni(d));
-    if (nadpis !== den) { den = nadpis; const h = document.createElement('div'); h.className = 'den'; h.textContent = nadpis; s.append(h); }
-    s.append(radekDokladu(d));
+    if (nadpis !== den) { den = nadpis; pruh = 0; const h = document.createElement('div'); h.className = 'den'; h.textContent = nadpis; s.append(h); }
+    const el = radekDokladu(d); if (pruh++ % 2) el.classList.add('sudy'); s.append(el);
   });
   if (!vyber.length) s.innerHTML = '<p class="rada">V tomto výběru nejsou žádné doklady.</p>';
   vykresliKontrolu(); vykresliMesice(); vykresliOznameni(); vykresliOdesilatele();
