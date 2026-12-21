@@ -1,5 +1,5 @@
-// VERZE 2026-12-21 18:10 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_ZPRACOVANI = '2026-12-21 18:10';
+// VERZE 2026-12-21 22:10 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_ZPRACOVANI = '2026-12-21 22:10';
 /**
  * LENKA – Zpracovani.gs
  * ----------------------------------------------------------------------------
@@ -312,6 +312,7 @@ const AI_POKYN = [
   'smlouva = true, když je dokument smlouva, dodatek ke smlouvě nebo objednávka potvrzená oběma stranami.',
   'podpis = jen u smlouvy: ano = podepsaná oběma stranami (i elektronicky), ne = chybí podpis některé strany; u ostatních neuvedeno.',
   'popis = stručně česky, co bylo koupeno (max 10 slov). castka = celková částka k úhradě vč. DPH. mena = ISO kód měny (Kč = CZK, € = EUR).',
+  'Když je na dokladu řádek Zaokrouhlení, castka = částka po zaokrouhlení (skutečně zaplacená, např. 853,05 a zaokrouhlení −0,05 → 853).',
   'uhrada: hotove / kartou / prevodem / neuvedeno.',
   'polozky = jednotlivé řádky dokladu (nejvýš 40); cena = cena řádku celkem vč. DPH.',
   'citelnost: dobra = vše jasně čitelné; zhorsena = některé údaje se čtou špatně; spatna = hlavní údaje (částka, datum, dodavatel) nejdou spolehlivě přečíst.',
@@ -431,7 +432,7 @@ function kontrolaDokladu_(v, data, index, org) {
   const ceny = (v.polozky || []).map(p => p && p.cena).filter(c => typeof c === 'number');
   if (typeof v.castka === 'number' && ceny.length >= 2) {
     const soucet = ceny.reduce((a, b) => a + b, 0);
-    if (Math.abs(soucet - v.castka) > 1) oranzova('Součet položek (' + soucet.toFixed(2) + ') nesedí na celkovou částku');
+    if (!polozkySedi_(soucet, v.castka)) oranzova('Součet položek (' + soucet.toFixed(2) + ') nesedí na celkovou částku');
   }
   if (v.druh === 'jine' && v.smlouva !== true) oranzova('Nezařazený druh dokladu');
   kontrolaNalezitosti_(v, org, cervena, oranzova);
@@ -445,6 +446,12 @@ function kontrolaDokladu_(v, data, index, org) {
   else if (dup) oranzova('Možná duplicita s ' + dup.doklad);
   if (v.problem) texty.push('AI: ' + String(v.problem).slice(0, 120));
   return { texty, zavaznost: z, duplicita };
+}
+
+/** Součet položek sedí: na částku, nebo (ceny položek bez DPH) na základ daně / částku bez DPH 21 či 12 %. Tolerance 1 Kč. */
+function polozkySedi_(soucet, castka, zaklad) {
+  const bezDph = typeof zaklad === 'number' ? [zaklad] : [castka / 1.21, castka / 1.12];
+  return [castka].concat(bezDph).some(c => Math.abs(soucet - c) <= 1.005);
 }
 
 // ============================================================================
@@ -1340,7 +1347,7 @@ function smazatDoklady_(doklady, podminka) {
 function migrace_(ss) {
   const props = PropertiesService.getScriptProperties();
   const verze = Number(props.getProperty('MIGRACE') || 0);
-  if (verze >= 4) return;
+  if (verze >= 5) return;
   const dk = pripravListDoklady_(ss);
   if (verze < 1 && dk.getLastRow() > 1) {
     const rozsah = dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length);
@@ -1389,4 +1396,26 @@ function migrace_(ss) {
     if (zmena) rozsah.setValues(data);
   }
   props.setProperty('MIGRACE', '4');
+  // 5: nová pravidla součtu položek (ceny bez DPH) – plané poplachy u už zpracovaných dokladů zmizí (zaúčtované se nemění)
+  if (verze < 5 && dk.getLastRow() > 1) {
+    const data = dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length).getValues();
+    let zmena = false;
+    data.forEach((r, i) => {
+      if (!r[DK.DOKLAD - 1] || String(r[DK.STAV - 1]) !== 'Hotovo' || r[DK.ZAUCTOVANO - 1]) return;
+      const sloupce = [DK.UPOZORNENI, DK.ZAVAZNOST];
+      const pred = sloupce.map(c => r[c - 1]);
+      if (!/^Vyřešeno: /.test(String(r[DK.UPOZORNENI - 1] || ''))) {
+        r[DK.UPOZORNENI - 1] = String(r[DK.UPOZORNENI - 1] || '').split('; ').filter(t => {
+          const m = /^Součet položek \((-?[\d.]+)\)/.exec(t);
+          return t && !(m && typeof r[DK.CASTKA - 1] === 'number' && polozkySedi_(Number(m[1]), r[DK.CASTKA - 1]));
+        }).join('; ');
+        // Závažnost se přepočítá jen u dokladů, kterým se upozornění změnilo (vrácené zůstávají červené)
+        if (String(r[DK.UPOZORNENI - 1]) !== String(pred[0]) && r[DK.KONTROLA - 1] !== 'Vráceno') prepocitejUpozorneni_(r, {});
+      }
+      if (sloupce.some((c, k) => r[c - 1] !== pred[k])) zmena = true;
+      sloupce.forEach((c, k) => { if (r[c - 1] !== pred[k]) dk.getRange(i + 2, c).setValue(r[c - 1]); });
+    });
+    if (zmena) mesiceZastarale_();
+  }
+  props.setProperty('MIGRACE', '5');
 }
