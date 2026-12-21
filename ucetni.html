@@ -71,8 +71,6 @@
     .prepinace { display: inline-flex; gap: 0; margin: 0 0 10px; border: 1px solid #c9d1da; border-radius: 8px; overflow: hidden; }
     .prepinace button { font: inherit; font-size: .88rem; padding: 6px 14px; border: 0; background: #fff; color: var(--modra); cursor: pointer; }
     .prepinace button.aktivni { background: var(--modra); color: #fff; }
-    .filtry .razeni { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: .9rem; color: var(--seda); }
-    .filtry .razeni select { width: auto; }
     .filtry { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
     .filtry select, .filtry input, .uprava select, .uprava input { width: 100%; padding: 9px; border: 1px solid #d0d7de; border-radius: 8px; font: inherit; background: #fff; }
     @media (max-width: 700px) { .filtry { grid-template-columns: 1fr 1fr; } }
@@ -120,7 +118,13 @@
     .skupina h3 { margin: 0 0 4px; font-size: 1rem; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; }
     .legenda { font-size: .8rem; color: var(--seda); display: flex; gap: 12px; flex-wrap: wrap; margin: 4px 0 8px; }
     .legenda span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; background: var(--b); }
-  </style>
+      #z-doklady .filtry { display: flex; gap: 6px; }
+    #z-doklady .filtry > * { flex: 1 1 0; min-width: 0; }
+    #z-doklady .filtry #razeni { flex-grow: 1.85; }
+    #z-doklady .filtry #hledat { flex-grow: .55; }
+    #z-doklady .filtry select, #z-doklady .filtry input { font-size: .8rem; padding: 6px 2px 6px 7px !important; }
+    @media (max-width: 700px) { #z-doklady .filtry { flex-wrap: wrap; } #z-doklady .filtry > * { flex-basis: 40%; } }
+</style>
 </head>
 <body>
 <div class="karta">
@@ -173,15 +177,14 @@
           <option value="problem" class="jenKontrola">⚠️ Jen problémové</option>
           <option value="ceka">Ještě nezpracované</option>
         </select>
-        <input type="search" id="hledat" placeholder="Hledat (číslo, dodavatel…)">
-        <label class="razeni">Řazení:
-        <select id="razeni" autocomplete="off">
+        <select id="razeni" autocomplete="off" title="Řazení dokladů">
           <option value="datum-">Datum plnění – od nejnovějších</option>
           <option value="datum+">Datum plnění – od nejstarších</option>
           <option value="prijato-">Datum doručení – od nejnovějších</option>
           <option value="prijato+">Datum doručení – od nejstarších</option>
           <option value="cislo">Číslo dokladu – vzestupně</option>
-        </select></label>
+        </select>
+        <input type="search" id="hledat" placeholder="Hledat…" title="Hledat (číslo, dodavatel…)">
       </div>
       <div class="legenda">
         <span class="jenKontrola" style="--b:#d1453b">nečitelné / chybí údaj</span><span class="jenKontrola" style="--b:#e8a33a">ověřit (nejistota, duplicita…)</span><span style="--b:#3c9a52">schváleno k proplacení</span>
