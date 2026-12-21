@@ -71,7 +71,7 @@
     .prepinace { display: inline-flex; gap: 0; margin: 0 0 10px; border: 1px solid #c9d1da; border-radius: 8px; overflow: hidden; }
     .prepinace button { font: inherit; font-size: .88rem; padding: 6px 14px; border: 0; background: #fff; color: var(--modra); cursor: pointer; }
     .prepinace button.aktivni { background: var(--modra); color: #fff; }
-    .filtry { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+    .filtry { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
     .filtry select, .filtry input, .uprava select, .uprava input { width: 100%; padding: 9px; border: 1px solid #d0d7de; border-radius: 8px; font: inherit; background: #fff; }
     @media (max-width: 700px) { .filtry { grid-template-columns: 1fr 1fr; } }
     .den { margin: 16px 0 4px; font-weight: 700; color: var(--seda); font-size: .9rem; border-bottom: 2px solid #e3d3ad; padding-bottom: 3px; }
@@ -171,6 +171,13 @@
           <option value="problem" class="jenKontrola">⚠️ Jen problémové</option>
           <option value="ceka">Ještě nezpracované</option>
         </select>
+        <select id="razeni" autocomplete="off" title="Řazení dokladů">
+          <option value="datum-">⇅ Plnění, nové</option>
+          <option value="datum+">⇅ Plnění, staré</option>
+          <option value="prijato-">⇅ Přijetí, nové</option>
+          <option value="prijato+">⇅ Přijetí, staré</option>
+          <option value="cislo">⇅ Pořadové číslo</option>
+        </select>
         <input type="search" id="hledat" placeholder="Hledat (číslo, dodavatel…)">
       </div>
       <div class="legenda">
@@ -247,6 +254,8 @@ if (!p.s || !p.u) {
   volej('ucetni_prehled');
   $('obnovit').onclick = () => volej('ucetni_prehled', {}, $('obnovit'));
   ['obdobi', 'druh', 'hledat'].forEach(id => $(id).addEventListener('input', vykresli));
+  $('razeni').value = localStorage.getItem('lenka_razeni') || 'datum-';
+  $('razeni').addEventListener('input', () => { localStorage.setItem('lenka_razeni', $('razeni').value); vykresli(); });
   $('kdo').addEventListener('input', () => { $('kdo').dataset.vybrano = $('kdo').value; vykresli(); });
   // Odesílatelé: správa lidí, ne doklady → tlačítko nahoře u účetní jednotky; druhé klepnutí vrátí na doklady
   $('odesBtn').onclick = () => {
@@ -417,12 +426,18 @@ function vykresli() {
   requestAnimationFrame(prizpusobVysku);
   $('blokOznameni').hidden = rezim !== 'faktury';
   const s = $('seznam'); s.innerHTML = '';
-  // Řazení podle zdanitelného plnění (nejnovější nahoře), nezávisle na dni doručení
+  // Řazení podle volby nahoře (výchozí: zdanitelné plnění, nejnovější nahoře)
   const zprac = d => !!(d.z && (d.z.zpracovani === 'Hotovo' || d.z.zpracovani === 'Duplicita'));
-  vyber.sort((a, b) => plneni(b).localeCompare(plneni(a)) || String(b.doklad).localeCompare(String(a.doklad)));
+  const razeni = $('razeni').value || 'datum-', smer = razeni.slice(-1) === '+' ? -1 : 1;
+  const poradi = new Map(data.doklady.map((d, i) => [d, i]));   // ze serveru: nejnověji přijaté první
+  const cislo = d => { const m = /^([A-Z])(\d+)$/.exec((d.z && d.z.poradi) || ''); return m ? m[1] + String(m[2]).padStart(6, '0') : '~'; };
+  if (razeni === 'cislo') vyber.sort((a, b) => cislo(a).localeCompare(cislo(b)) || poradi.get(b) - poradi.get(a));
+  else if (razeni.indexOf('prijato') === 0) vyber.sort((a, b) => smer * (poradi.get(a) - poradi.get(b)));
+  else vyber.sort((a, b) => smer * (plneni(b).localeCompare(plneni(a)) || poradi.get(a) - poradi.get(b)));
   let den = '';
   vyber.forEach(d => {
-    const nadpis = (zprac(d) ? 'Zdanitelné plnění ' : 'Přijato ') + dt(plneni(d));
+    const nadpis = razeni === 'cislo' ? ({ H: 'Hotovost', K: 'Platby kartou', F: 'Faktury a předpisy' }[cislo(d).charAt(0)] || 'Bez čísla')
+      : razeni.indexOf('prijato') === 0 ? 'Přijato ' + dt(d.den) : (zprac(d) ? 'Zdanitelné plnění ' : 'Přijato ') + dt(plneni(d));
     if (nadpis !== den) { den = nadpis; const h = document.createElement('div'); h.className = 'den'; h.textContent = nadpis; s.append(h); }
     s.append(radekDokladu(d));
   });
