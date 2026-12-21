@@ -122,7 +122,7 @@
 <div class="karta">
   <header class="hlavicka">
   <img class="logo" src="logo.png" alt="LM účetní kancelář">
-  <button type="button" class="odesBtn" id="odesBtn" title="Nastavení: odesílatelé a zkratky">⚙️ Nastavení</button>
+  <button type="button" class="odesBtn" id="odesBtn" title="Nastavení: upozornění, odesílatelé a zkratky">⚙️ Nastavení</button>
   <div class="jednotka" id="jednotkaBox" hidden>
     <label for="kdo">Účetní jednotka</label>
     <select id="kdo" autocomplete="off"><option value="">Všechny</option></select>
@@ -199,7 +199,9 @@
     </div>
 
     <div id="z-odesilatele" hidden>
-      <h2 style="margin:4px 0 6px;font-size:1.05rem">⚙️ Nastavení – odesílatelé a zkratky</h2>
+      <h2 style="margin:4px 0 6px;font-size:1.05rem">⚙️ Nastavení</h2>
+      <div class="skupina" id="upozorneni" style="margin:0 0 18px"></div>
+      <h3 style="margin:0 0 6px;font-size:.98rem">Odesílatelé a zkratky</h3>
       <p class="rada" style="margin-top:0">Kdo smí posílat doklady. Napište jméno a e-mail a klepněte na <b>Přidat a poslat odkaz</b>: člověku hned přijde e-mail s odkazem a návodem. Novou školu nebo firmu založí správce.<br>
         Do políček <b>zkratka</b> můžete napsat krátký název účetní jednotky nebo osoby (např. ZŠ Lib, LM). U dokladů se pak ukáže místo celého jména.</p>
       <div id="odesilatele"></div>
@@ -656,6 +658,7 @@ function vykresliOznameni() {
 const rozepsano = {};
 const ulozeneZk = new Set();   // právě uložené zkratky → na chvíli zelené ✓   // rozepsaný formulář (jméno, e-mail) přežije obnovení seznamu
 function vykresliOdesilatele() {
+  vykresliUpozorneni();
   const box = $('odesilatele');
   if (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;   // nepřepisovat při psaní
   const org = data.organizace && data.organizace.filter(o => !jeClovek(o) && (!jednotka() || o.jmeno === jednotka()));
@@ -730,6 +733,36 @@ function vykresliOdesilatele() {
     });
     box.append(s);
   });
+}
+/** Upozornění na nové doklady e-mailem (nastavuje účetní, posílá server). */
+let upozRozepsano = null;
+function vykresliUpozorneni() {
+  const box = $('upozorneni');
+  if (upozRozepsano || box.contains(document.activeElement)) return;   // nepřepisovat rozepsané
+  const u = data.upozorneni;
+  if (!u) { box.innerHTML = '<b>🔔 Upozornění na nové doklady</b><p class="rada" style="margin:4px 0 0">Server běží na starší verzi – je potřeba do Apps Scriptu vložit nové soubory (správce).</p>'; return; }
+  const moznost = (h, t) => '<option value="' + h + '"' + (u.rezim === h ? ' selected' : '') + '>' + t + '</option>';
+  box.innerHTML = '<b>🔔 Upozornění na nové doklady</b>' +
+    '<p class="rada" style="margin:2px 0 8px">Když odesílatel pošle doklad, přijde vám e-mail s přehledem nových dokladů a odkazem sem.</p>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+    '<select data-upoz-rezim style="padding:6px 8px;border:1px solid #d0d7de;border-radius:7px;font:inherit">' +
+      moznost('vypnuto', 'Vypnuto') + moznost('hned', 'Hned po přijetí (do 10 minut)') + moznost('denne', 'Jednou denně v 7:00') + '</select>' +
+    '<input type="text" inputmode="email" data-upoz-email placeholder="E-mail (víc adres oddělte čárkou)" value="' + esc(u.email || '') + '" style="flex:2;min-width:220px;padding:6px 8px;border:1px solid #d0d7de;border-radius:7px;font:inherit">' +
+    '<button class="tlacitko zlate male" style="margin:0" data-upoz-ulozit>Uložit</button></div>' +
+    '<p class="rada" style="margin:6px 0 0;font-size:.8rem">' +
+      (u.rezim === 'hned' ? 'Víc dokladů poslaných krátce po sobě přijde v jednom e-mailu. ' : u.rezim === 'denne' ? 'Ráno přijde přehled dokladů z předchozího dne; když nic nepřišlo, e-mail nechodí. ' : '') +
+      (u.naposledy ? 'Naposledy odesláno ' + esc(u.naposledy) + '.' : '') + '</p>';
+  const r = box.querySelector('[data-upoz-rezim]'), m = box.querySelector('[data-upoz-email]');
+  [r, m].forEach(x => x.oninput = () => { upozRozepsano = true; });
+  box.querySelector('[data-upoz-ulozit]').onclick = async ev => {
+    const email = m.value.trim(), rezim = r.value;
+    if (rezim !== 'vypnuto' && !email.split(/[\s,;]+/).filter(Boolean).every(x => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)) || rezim !== 'vypnuto' && !email) return chybaOd('Napište celý e-mail, např. ucetni@seznam.cz.');
+    const zmena = rezim !== 'vypnuto' && (rezim !== u.rezim || email !== u.email);
+    ev.target.textContent = 'Ukládám…';
+    upozRozepsano = null; document.activeElement && document.activeElement.blur();
+    if (await volej('ucetni_upozorneni', { rezim, email }, ev.target)) toast(rezim === 'vypnuto' ? 'Upozornění vypnuto' : zmena ? 'Uloženo. Na ' + email + ' odešel zkušební e-mail.' : 'Uloženo');
+    else { upozRozepsano = true; ev.target.textContent = 'Uložit'; }
+  };
 }
 function chybaOd(text) { zprava('chyba', text); toast(text); $('zprava').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 

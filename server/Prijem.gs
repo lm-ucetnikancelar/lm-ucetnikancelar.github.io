@@ -1,5 +1,5 @@
-// VERZE 2026-12-19 14:13 · LM účetní kancelář · Prijem.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_PRIJEM = '2026-12-19 14:13';
+// VERZE 2026-12-21 09:26 · LM účetní kancelář · Prijem.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_PRIJEM = '2026-12-21 09:26';
 /**
  * LENKA – Prijem.gs
  * ----------------------------------------------------------------------------
@@ -186,6 +186,7 @@ function dokladHotovy_(od, p) {
     sh.getRange(od.radek, OD.POCET).setValue((Number(sh.getRange(od.radek, OD.POCET).getValue()) || 0) + 1);
     CacheService.getScriptCache().put('u_' + p.uid, nazev, 21600);
     if (stav === 'Hotovo') { try { naplanujZpracovani_(); } catch (e) { /* zpracuje pravidelný běh */ } }
+    try { if (typeof naplanujUpozorneni_ === 'function') naplanujUpozorneni_(); } catch (e) { /* upozornění pošle příští doklad nebo denní běh */ }
     return { nazev };
   } finally {
     lock.releaseLock();
