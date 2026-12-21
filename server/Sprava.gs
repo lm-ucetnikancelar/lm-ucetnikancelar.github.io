@@ -1,5 +1,5 @@
-// VERZE 2026-12-20 21:20 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_SPRAVA = '2026-12-20 21:20';
+// VERZE 2026-12-21 09:26 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_SPRAVA = '2026-12-21 09:26';
 /**
  * LENKA – Sprava.gs
  * ----------------------------------------------------------------------------
@@ -130,7 +130,7 @@ function vynulujData_(vcetneOrganizaci) {
         od.getRange(2, OD.POCET, od.getLastRow() - 1, 1).setValue(0);
       }
     }
-    ['POSLEDNI_DOKLAD', 'AI_POSLEDNI_CHYBA'].forEach(k => props.deleteProperty(k));
+    ['POSLEDNI_DOKLAD', 'AI_POSLEDNI_CHYBA', 'UPOZ_POSLEDNI'].forEach(k => props.deleteProperty(k));
     return { soubory };
   } finally {
     lock.releaseLock();
@@ -513,6 +513,11 @@ function apiUcetni_(p) {
       props.setProperty('ZKRATKY', JSON.stringify(zk));
       break;
     }
+    case 'ucetni_upozorneni': {
+      const lock = LockService.getScriptLock(); lock.waitLock(30 * 1000);
+      try { nastavUpozorneni_(p); } finally { lock.releaseLock(); }
+      break;
+    }
     case 'ucetni_oznamit': {
       const v = odeslatOznameni();
       const data = prehledUcetni_();
@@ -551,7 +556,7 @@ function prehledUcetni_() {
   const sh = ss.getSheetByName(LIST_ODESILATELE);
   const emaily = emailyOdesilatelu_(ss);
   return { doklady, slozka, mesice: mesicniSouhrn_(ss), oznameni: historieOznameni_(ss), emaily: Object.keys(emaily),
-    ai: !!prop_('GEMINI_KLIC', true), tabulka: sh ? ss.getUrl() : '', organizace: organizaceProUcetni_(sh), zkratky: zkratky_(),
+    ai: !!prop_('GEMINI_KLIC', true), tabulka: sh ? ss.getUrl() : '', organizace: organizaceProUcetni_(sh), zkratky: zkratky_(), upozorneni: upozorneni_(),
     server: { duplicity: prop_('DUPLICITY_STAV', true) || '' } };
 }
 
@@ -671,6 +676,105 @@ function posliOdkazUcetni_(email) {
     '\nOdesílatele přidáte pod ⚙️ vpravo nahoře (jméno, e-mail, Přidat a poslat odkaz).\n\nOdkaz je určený jen pro Vás, dál ho prosím neposílejte.';
   MailApp.sendEmail({ to: email, subject: 'Aplikace Doklady účetní – odkaz a návod', body: text, htmlBody: html, name: 'LM účetní kancelář' });
   try { pripravListOznameni_(SpreadsheetApp.openById(prop_('SPREADSHEET_ID'))).appendRow([new Date(), 'Účetní', email, 'Odkaz do aplikace Doklady účetní', '', '']); } catch (x) { /* záznam není nutný */ }
+}
+
+// ============================================================================
+// UPOZORNĚNÍ NA NOVÉ DOKLADY (e-mail účetní: hned po přijetí, nebo jednou denně ráno)
+// Nastavuje účetní v aplikaci Doklady účetní → ⚙️ Nastavení. Ručně vložené soubory na Disk se nehlásí.
+// ============================================================================
+const UPOZ_REZIMY = { vypnuto: 'vypnuto', hned: 'hned po přijetí (do 10 minut, víc dokladů v jednom e-mailu)', denne: 'jednou denně v 7:00' };
+
+function upozorneni_() {
+  const pp = PropertiesService.getScriptProperties();
+  return { rezim: pp.getProperty('UPOZ_REZIM') || 'vypnuto', email: pp.getProperty('UPOZ_EMAIL') || pp.getProperty('UCETNI_EMAIL') || '',
+    naposledy: pp.getProperty('UPOZ_NAPOSLEDY') || '' };
+}
+
+/** Uloží nastavení z aplikace Doklady účetní, přenastaví časovač a při změně pošle potvrzovací e-mail (ověří, že e-maily chodí). */
+function nastavUpozorneni_(p) {
+  const rezim = UPOZ_REZIMY[p.rezim] ? p.rezim : 'vypnuto';
+  const email = emaily_(p.email);
+  if (rezim !== 'vypnuto' && !email) throw new Error('Napište e-mail, kam mají upozornění chodit.');
+  const pp = PropertiesService.getScriptProperties();
+  const puvodni = upozorneni_();
+  if (rezim !== 'vypnuto' && puvodni.rezim === 'vypnuto') pp.setProperty('UPOZ_POSLEDNI', pp.getProperty('POSLEDNI_DOKLAD') || '0');   // starší doklady nehlásit
+  if (rezim !== 'vypnuto' && (rezim !== puvodni.rezim || email !== puvodni.email || !pp.getProperty('UPOZ_EMAIL'))) {
+    // Nejdřív e-mail: když neodejde, nastavení se neuloží
+    const html = '<div style="font-family:Arial,sans-serif;color:#13253d;font-size:15px;line-height:1.5;max-width:600px"><p>Dobrý den,</p>' +
+      '<p>upozornění na nové doklady je zapnuté: <b>' + UPOZ_REZIMY[rezim] + '</b>. Tento e-mail jen ověřuje, že zprávy na tuto adresu chodí.</p>' +
+      '<p style="color:#666;font-size:12px;margin-top:26px">Vypnout nebo změnit to můžete v aplikaci Doklady účetní pod ⚙️ Nastavení.</p></div>';
+    MailApp.sendEmail({ to: email, subject: 'Upozornění na nové doklady je zapnuté', htmlBody: html,
+      body: 'Upozornění na nové doklady je zapnuté: ' + UPOZ_REZIMY[rezim] + '.\nVypnout nebo změnit to můžete v aplikaci Doklady účetní pod Nastavení.', name: 'LM účetní kancelář' });
+  }
+  pp.setProperty('UPOZ_REZIM', rezim);
+  if (email) pp.setProperty('UPOZ_EMAIL', email);
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'upozornitNaDoklady').forEach(t => ScriptApp.deleteTrigger(t));
+  pp.deleteProperty('UPOZ_TRIGGER');
+  if (rezim === 'denne') pp.setProperty('UPOZ_TRIGGER', ScriptApp.newTrigger('upozornitNaDoklady').timeBased().everyDays(1).atHour(7).create().getUniqueId());
+  if (rezim === 'hned') naplanujUpozorneni_();   // co přišlo mezitím
+}
+
+/** Volá Prijem.gs po přijetí dokladu: v režimu „hned“ za 10 minut pošle jeden e-mail za všechny nové doklady. */
+function naplanujUpozorneni_() {
+  if (PropertiesService.getScriptProperties().getProperty('UPOZ_REZIM') !== 'hned') return;
+  if (ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'upozornitNaDoklady')) return;
+  ScriptApp.newTrigger('upozornitNaDoklady').timeBased().after(10 * 60 * 1000).create();
+}
+
+/** Pošle účetní přehled dokladů přijatých od posledního upozornění (spouští časovač). Vrací počet nahlášených dokladů. */
+function upozornitNaDoklady() {
+  const pp = PropertiesService.getScriptProperties();
+  const denni = pp.getProperty('UPOZ_TRIGGER');
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'upozornitNaDoklady' && t.getUniqueId() !== denni)
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  const rezim = pp.getProperty('UPOZ_REZIM') || 'vypnuto', email = pp.getProperty('UPOZ_EMAIL');
+  if (rezim === 'vypnuto' || !email) return 0;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30 * 1000)) { naplanujUpozorneni_(); return 0; }
+  try {
+    let posledni = Number(pp.getProperty('UPOZ_POSLEDNI') || 0);
+    if (Number(pp.getProperty('POSLEDNI_DOKLAD') || 0) < posledni) posledni = 0;   // po vynulování začínají čísla znovu od 1
+    const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
+    const pr = ss.getSheetByName(LIST_PRIJEM);
+    if (!pr || pr.getLastRow() < 2) return 0;
+    const od = Math.max(2, pr.getLastRow() - 499);
+    let nejvyssi = posledni;
+    const nove = pr.getRange(od, 1, pr.getLastRow() - od + 1, PR_HLAVICKA.length).getValues().filter(r => {
+      const c = Number((/^D(\d+)$/.exec(String(r[PR.DOKLAD - 1])) || [])[1] || 0);
+      if (c <= posledni) return false;
+      nejvyssi = Math.max(nejvyssi, c);
+      return String(r[PR.UID - 1]).indexOf('disk-') !== 0;
+    });
+    if (nove.length) {
+      const tz = Session.getScriptTimeZone();
+      const e = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+      const cas = d => d instanceof Date ? Utilities.formatDate(d, tz, 'd.M. H:mm') : '';
+      const org = [...new Set(nove.map(r => String(r[PR.KDO - 1])))];
+      const td = 'style="padding:6px 8px;border-bottom:1px solid #e3e6ea;vertical-align:top"';
+      const odkaz = odkazUcetni_();
+      const html = '<div style="font-family:Arial,sans-serif;color:#13253d;font-size:15px;line-height:1.5;max-width:640px"><p>Dobrý den,</p>' +
+        '<p>' + (nove.length === 1 ? 'přišel nový doklad' : 'přišly nové doklady (' + nove.length + ')') + ':</p>' +
+        '<table style="border-collapse:collapse;font-size:14px;width:100%">' +
+        '<tr style="color:#666;font-size:12px;text-align:left"><th ' + td + '>Přijato</th><th ' + td + '>Doklad</th><th ' + td + '>Od</th><th ' + td + '>Poznámka</th></tr>' +
+        nove.map(r => '<tr><td ' + td + '>' + cas(r[PR.CAS - 1]) + '</td><td ' + td + '>' + e(r[PR.DOKLAD - 1]) + (Number(r[PR.STRAN - 1]) > 1 ? ' <small style="color:#666">(' + r[PR.STRAN - 1] + ' str.)</small>' : '') +
+          '</td><td ' + td + '><b>' + e(r[PR.KDO - 1]) + '</b>' + (r[PR.POSILA - 1] ? '<br><small style="color:#666">' + e(r[PR.POSILA - 1]) + '</small>' : '') +
+          '</td><td ' + td + '>' + e(String(r[PR.POZN - 1] || '').slice(0, 200)) + '</td></tr>').join('') + '</table>' +
+        (odkaz ? '<p style="margin:24px 0"><a href="' + e(odkaz) + '" style="background:#ba9344;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:bold;display:inline-block">💻 Otevřít aplikaci Doklady účetní</a></p>' : '') +
+        '<p style="color:#666;font-size:12px;margin-top:26px">Upozornění ' + UPOZ_REZIMY[rezim] + '. Vypnout nebo změnit ho můžete v aplikaci Doklady účetní pod ⚙️ Nastavení.</p></div>';
+      const text = 'Dobrý den,\n\nnové doklady (' + nove.length + '):\n' +
+        nove.map(r => cas(r[PR.CAS - 1]) + '  ' + r[PR.DOKLAD - 1] + '  ' + r[PR.KDO - 1] + (r[PR.POSILA - 1] ? ' (' + r[PR.POSILA - 1] + ')' : '') + (r[PR.POZN - 1] ? ' – ' + String(r[PR.POZN - 1]).slice(0, 200) : '')).join('\n') +
+        (odkaz ? '\n\nAplikace Doklady účetní: ' + odkaz : '');
+      const predmet = (nove.length === 1 ? 'Nový doklad' : 'Nové doklady (' + nove.length + ')') + ' – ' + (org.length > 2 ? org.slice(0, 2).join(', ') + ' a další' : org.join(', '));
+      MailApp.sendEmail({ to: email, subject: predmet.slice(0, 200), htmlBody: html, body: text, name: 'LM účetní kancelář' });
+      pp.setProperty('UPOZ_NAPOSLEDY', Utilities.formatDate(new Date(), tz, 'd.M.yyyy H:mm'));
+      const cisla = nove.map(r => r[PR.DOKLAD - 1]);
+      try { pripravListOznameni_(ss).appendRow([new Date(), 'Účetní', email, 'Upozornění na nové doklady: ' + (cisla.length > 1 ? cisla[0] + '–' + cisla[cisla.length - 1] : cisla[0]), nove.length, '']); } catch (x) { /* záznam není nutný */ }
+    }
+    pp.setProperty('UPOZ_POSLEDNI', String(nejvyssi));
+    return nove.length;
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // ============================================================================
