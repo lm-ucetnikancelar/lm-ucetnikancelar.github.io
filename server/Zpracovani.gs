@@ -1,5 +1,5 @@
-// VERZE 2026-12-21 16:05 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_ZPRACOVANI = '2026-12-21 16:05';
+// VERZE 2026-12-21 18:10 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
+const VERZE_ZPRACOVANI = '2026-12-21 18:10';
 /**
  * LENKA – Zpracovani.gs
  * ----------------------------------------------------------------------------
@@ -26,16 +26,18 @@ const DK = {
   DOKLAD: 1, PRIJATO: 2, KDO: 3, DRUH: 4, DATUM: 5, SPLATNOST: 6, DODAVATEL: 7, ICO: 8, CISLO: 9, VS: 10,
   POPIS: 11, CASTKA: 12, MENA: 13, UHRADA: 14, CITELNOST: 15, UPOZORNENI: 16, KONTROLA: 17, KONTROLA_DNE: 18,
   OZNAMENO: 19, SOUBOR: 20, ORIGINAL: 21, POZN_ODES: 22, POZN_UCETNI: 23, STAV: 24, POKUSY: 25, ZAVAZNOST: 26, ZAUCTOVANO: 27, OTISK: 28, NENI_DUP: 29,
-  ODBERATEL: 30, ODB_ICO: 31, POSILA: 32,
+  ODBERATEL: 30, ODB_ICO: 31, POSILA: 32, PORADI: 33, DUZP: 34,
 };
 const DK_HLAVICKA = ['Doklad', 'Přijato', 'Odesílatel', 'Druh', 'Datum dokladu', 'Splatnost', 'Dodavatel', 'IČO',
   'Číslo dokladu', 'Var. symbol', 'Popis', 'Částka vč. DPH', 'Měna', 'Úhrada', 'Čitelnost', 'Upozornění', 'Kontrola',
   'Zkontrolováno dne', 'Oznámeno odesílateli', 'Soubor (upravený)', 'Originál', 'Poznámka odesílatele',
   'Poznámka účetní', 'Stav zpracování', 'Pokusy', 'Závažnost', 'Zaúčtováno', 'Otisk souboru', 'Není duplicita',
-  'Odběratel na dokladu', 'IČO odběratele', 'Odeslal(a)'];
+  'Odběratel na dokladu', 'IČO odběratele', 'Odeslal(a)', 'Pořadové číslo', 'DUZP'];
 const DRUHY = { hotovost: 'Hotovost', karta: 'Platba kartou', faktura: 'Faktura', predpis: 'Předpis', jine: 'Jiné' };
 /** Zaplaceno na místě (hotově nebo kartou): neschvaluje se, jen zaúčtuje. */
 const naMiste_ = druh => druh === 'hotovost' || druh === 'karta';
+/** Číselné řady dokladů (H001, K001, F001): písmeno podle druhu. Předpis patří k fakturám, Jiné číslo nemá. */
+const RADY_CISEL = { hotovost: 'H', karta: 'K', faktura: 'F', predpis: 'F' };
 const UHRADY = { hotove: 'Hotově', kartou: 'Kartou', prevodem: 'Převodem', neuvedeno: '' };
 const CITELNOST = { dobra: 'Dobrá', zhorsena: 'Zhoršená', spatna: 'Špatná' };
 
@@ -103,6 +105,7 @@ async function zpracovatDoklady() {
     }
     if (zmena) prepocitejMesice_(ss);
     if (zmena) kontrolaDuplicit_(ss);
+    if (zmena) ocislujDoklady_(ss);
   } finally {
     cache.remove('zpracovani_bezi');
   }
@@ -244,6 +247,7 @@ async function zpracujDoklad_(ss, dk, radek, data, klic) {
   nastav(DK.DRUH, DRUHY[v.druh] || 'Jiné');
   nastav(DK.DATUM, datumZTextu_(v.datum) || '');
   nastav(DK.SPLATNOST, datumZTextu_(v.splatnost) || '');
+  nastav(DK.DUZP, datumZTextu_(v.duzp) || datumZTextu_(v.datum) || '');
   nastav(DK.DODAVATEL, String(v.dodavatel || '').slice(0, 120));
   nastav(DK.ICO, String(v.ico || '').replace(/\D/g, '').slice(0, 10));
   nastav(DK.CISLO, String(v.cislo || '').slice(0, 40));
@@ -745,7 +749,7 @@ function mesicniSouhrn_(ss) {
   if (dk && dk.getLastRow() > 1) {
     dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length).getValues().forEach(r => {
       if (!r[DK.DOKLAD - 1] || r[DK.STAV - 1] === 'Duplicita' || r[DK.KONTROLA - 1] === 'Vráceno') return;   // vyřazené duplicity a vrácené doklady se nepočítají
-      const d = r[DK.DATUM - 1] instanceof Date ? r[DK.DATUM - 1] : (r[DK.PRIJATO - 1] instanceof Date ? r[DK.PRIJATO - 1] : null);
+      const d = r[DK.DUZP - 1] instanceof Date ? r[DK.DUZP - 1] : r[DK.DATUM - 1] instanceof Date ? r[DK.DATUM - 1] : (r[DK.PRIJATO - 1] instanceof Date ? r[DK.PRIJATO - 1] : null);
       if (!d) return;
       const mesic = Utilities.formatDate(d, tz, 'yyyy-MM');
       const castka = typeof r[DK.CASTKA - 1] === 'number' && menaKod_(r[DK.MENA - 1]) === 'CZK' ? r[DK.CASTKA - 1] : 0;
@@ -770,6 +774,58 @@ function mesicniSouhrn_(ss) {
     mesice: Object.values(mesice).sort((a, b) => b.mesic.localeCompare(a.mesic)).map(zaokr),
     odesilatele: Object.values(odes).sort((a, b) => b.mesic.localeCompare(a.mesic) || a.kdo.localeCompare(b.kdo, 'cs')).map(zaokr),
   };
+}
+
+// ============================================================================
+// POŘADOVÁ ČÍSLA DOKLADŮ (H001 hotovost, K001 karta, F001 faktury a předpisy)
+// ============================================================================
+/**
+ * Přidělí pořadová čísla zpracovaným dokladům, které ho ještě nemají (i dříve došlým).
+ * Řada = účetní jednotka (odesílatel) + rok doručení + písmeno druhu, začíná 001, čísla jdou podle data doručení.
+ * Dokud u jednotky čeká starší doklad na zpracování, novější se nečíslují (aby pořadí sedělo s doručením).
+ * Přidělené číslo se nemění. Po ruční změně druhu dostane doklad další číslo v nové řadě (Jiné číslo nemá).
+ * Duplicity a vrácené doklady číslo nedostanou.
+ */
+function ocislujDoklady_(ss) {
+  const zamek = LockService.getDocumentLock();
+  if (!zamek.tryLock(10 * 1000)) return 0;   // čísluje jiný běh
+  try {
+    const dk = pripravListDoklady_(ss);
+    if (dk.getLastRow() < 2) return 0;
+    const n = dk.getLastRow() - 1;
+    const data = dk.getRange(2, 1, n, DK_HLAVICKA.length).getValues();
+    const tz = Session.getScriptTimeZone();
+    const cas = r => r[DK.PRIJATO - 1] instanceof Date ? r[DK.PRIJATO - 1].getTime() : 0;
+    const rada = (r, pismeno) => String(r[DK.KDO - 1]) + '|' + (cas(r) ? Utilities.formatDate(r[DK.PRIJATO - 1], tz, 'yyyy') : '') + '|' + pismeno;
+    const max = {};
+    data.forEach(r => {
+      const m = /^([A-Z])(\d+)$/.exec(String(r[DK.PORADI - 1] || ''));
+      if (m) { const k = rada(r, m[1]); max[k] = Math.max(max[k] || 0, Number(m[2])); }
+    });
+    const poradi = data.map((r, i) => i).filter(i => data[i][DK.DOKLAD - 1]).sort((a, b) => cas(data[a]) - cas(data[b]) || a - b);
+    const ceka = new Set();
+    const sloupec = data.map(r => [r[DK.PORADI - 1]]);
+    let zmen = 0;
+    poradi.forEach(i => {
+      const r = data[i], kdo = String(r[DK.KDO - 1]), stav = String(r[DK.STAV - 1]);
+      if (stav === 'Čeká' || stav.indexOf('Opakuje se') === 0) { ceka.add(kdo); return; }
+      if (stav !== 'Hotovo') return;
+      const mam = String(r[DK.PORADI - 1] || '');
+      const pismeno = RADY_CISEL[klicDruhu_(r[DK.DRUH - 1])] || '';
+      if (mam && mam.charAt(0) === pismeno) return;   // číslo sedí
+      if (!pismeno) { if (mam) { sloupec[i][0] = ''; zmen++; } return; }   // změněno na Jiné
+      if (r[DK.KONTROLA - 1] === 'Vráceno' && !mam) return;
+      if (ceka.has(kdo)) return;   // počká, až se zpracuje starší doklad
+      const k = rada(r, pismeno);
+      max[k] = (max[k] || 0) + 1;
+      sloupec[i][0] = pismeno + String(max[k]).padStart(3, '0');
+      zmen++;
+    });
+    if (zmen) dk.getRange(2, DK.PORADI, n, 1).setNumberFormat('@').setValues(sloupec);
+    return zmen;
+  } finally {
+    zamek.releaseLock();
+  }
 }
 
 function klicDruhu_(text) {
@@ -809,7 +865,14 @@ function opravDoklad_(p) {
   const radek = i + 2;
   const r = dk.getRange(radek, 1, 1, DK_HLAVICKA.length).getValues()[0];
   if (p.druh !== undefined) { if (!DRUHY[p.druh]) throw new Error('Neplatný druh.'); r[DK.DRUH - 1] = DRUHY[p.druh]; }
-  if (p.datum !== undefined) r[DK.DATUM - 1] = datumZTextu_(p.datum) || '';
+  if (p.datum !== undefined) {
+    const stare = r[DK.DATUM - 1], novy = datumZTextu_(p.datum) || '';
+    // DUZP převzaté z data dokladu se mění s ním
+    const duzp = r[DK.DUZP - 1];
+    if (!(duzp instanceof Date) || (stare instanceof Date && duzp.getTime() === stare.getTime())) r[DK.DUZP - 1] = novy;
+    r[DK.DATUM - 1] = novy;
+  }
+  if (p.duzp !== undefined && p.duzp !== '') r[DK.DUZP - 1] = datumZTextu_(p.duzp) || r[DK.DUZP - 1];
   if (p.castka !== undefined) {
     const c = Number(String(p.castka).replace(/\s/g, '').replace(',', '.'));
     r[DK.CASTKA - 1] = String(p.castka).trim() === '' ? '' : (isFinite(c) ? Math.round(c * 100) / 100 : r[DK.CASTKA - 1]);
@@ -925,6 +988,7 @@ function emailyOdesilatelu_(ss) {
 // ============================================================================
 /** Údaje ze zpracování podle čísla dokladu (pro přehled účetní). */
 function dokladyProPrehled_(ss) {
+  try { ocislujDoklady_(ss); } catch (e) { /* čísla se doplní příště */ }
   const dk = pripravListDoklady_(ss);
   const tz = Session.getScriptTimeZone();
   const m = {};
@@ -942,6 +1006,7 @@ function dokladyProPrehled_(ss) {
       soubor: String(r[DK.SOUBOR - 1]), original: String(r[DK.ORIGINAL - 1]), poznUcetni: String(r[DK.POZN_UCETNI - 1]),
       zpracovani: String(r[DK.STAV - 1]),
       odberatel: String(r[DK.ODBERATEL - 1] || ''), odbIco: String(r[DK.ODB_ICO - 1] || ''),
+      poradi: String(r[DK.PORADI - 1] || ''), duzp: fd(r[DK.DUZP - 1]) || fd(r[DK.DATUM - 1]),
     };
   });
   return m;
@@ -1030,6 +1095,7 @@ function pripravListDoklady_(ss) {
     if (!sh.getRange(1, DK_HLAVICKA.length).getValue()) {
       sh.getRange(1, 1, 1, DK_HLAVICKA.length).setValues([DK_HLAVICKA]);
       sh.getRange(2, DK.ZAUCTOVANO, sh.getMaxRows() - 1, 1).setNumberFormat('d.M.yyyy');
+      sh.getRange(2, DK.DUZP, sh.getMaxRows() - 1, 1).setNumberFormat('d.M.yyyy');
     }
     return sh;
   }
@@ -1040,7 +1106,7 @@ function pripravListDoklady_(ss) {
   const n = sh.getMaxRows() - 1;
   sh.getRange(2, DK.PRIJATO, n, 1).setNumberFormat('d.M.yyyy H:mm');
   if (sh.getMaxColumns() < DK_HLAVICKA.length) sh.insertColumnsAfter(sh.getMaxColumns(), DK_HLAVICKA.length - sh.getMaxColumns());
-  [DK.DATUM, DK.SPLATNOST, DK.KONTROLA_DNE, DK.OZNAMENO, DK.ZAUCTOVANO].forEach(c => sh.getRange(2, c, n, 1).setNumberFormat('d.M.yyyy'));
+  [DK.DATUM, DK.SPLATNOST, DK.KONTROLA_DNE, DK.OZNAMENO, DK.ZAUCTOVANO, DK.DUZP].forEach(c => sh.getRange(2, c, n, 1).setNumberFormat('d.M.yyyy'));
   sh.getRange(2, DK.CASTKA, n, 1).setNumberFormat('#,##0.00');
   sh.getRange(2, DK.ICO, n, 1).setNumberFormat('@'); sh.getRange(2, DK.VS, n, 1).setNumberFormat('@');
   sh.setColumnWidth(DK.DODAVATEL, 180); sh.setColumnWidth(DK.POPIS, 220); sh.setColumnWidth(DK.UPOZORNENI, 260);
