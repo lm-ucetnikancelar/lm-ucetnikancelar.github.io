@@ -403,6 +403,9 @@ function vRezimu(d, r) {
 /** Datum zdanitelného plnění (DUZP, jinak datum dokladu), u nezpracovaného den přijetí. */
 const plneni = d => (d.z && (d.z.duzp || d.z.datum)) || d.den;
 
+/** Kdy doklad došel: datum napsané na faktuře (rukou, razítkem), jinak den odeslání do aplikace. */
+const doslo = d => (d.z && d.z.doslo) || d.den;
+
 function filtruj(rz) {
   const dnes = new Date(), f = n => String(n).padStart(2, '0');
   const iso = d => d.getFullYear() + '-' + f(d.getMonth() + 1) + '-' + f(d.getDate());
@@ -455,12 +458,12 @@ function vykresli() {
   const poradi = new Map(data.doklady.map((d, i) => [d, i]));   // ze serveru: nejnověji přijaté první
   const cislo = d => { const m = /^([A-Z])(\d+)$/.exec((d.z && d.z.poradi) || ''); return m ? m[1] + String(m[2]).padStart(6, '0') : '~'; };
   if (razeni === 'cislo') vyber.sort((a, b) => cislo(a).localeCompare(cislo(b)) || poradi.get(b) - poradi.get(a));
-  else if (razeni.indexOf('prijato') === 0) vyber.sort((a, b) => smer * (poradi.get(a) - poradi.get(b)));
+  else if (razeni.indexOf('prijato') === 0) vyber.sort((a, b) => smer * (doslo(b).localeCompare(doslo(a)) || poradi.get(a) - poradi.get(b)));
   else vyber.sort((a, b) => smer * (plneni(b).localeCompare(plneni(a)) || poradi.get(a) - poradi.get(b)));
   let den = '', pruh = 0;
   vyber.forEach(d => {
     const nadpis = razeni === 'cislo' ? ({ H: 'Hotovost', K: 'Platby kartou', F: 'Faktury a předpisy' }[cislo(d).charAt(0)] || 'Bez čísla')
-      : razeni.indexOf('prijato') === 0 ? 'Přijato ' + dt(d.den) : (zprac(d) ? 'Zdanitelné plnění ' : 'Přijato ') + dt(plneni(d));
+      : razeni.indexOf('prijato') === 0 ? 'Došlo ' + dt(doslo(d)) : (zprac(d) ? 'Zdanitelné plnění ' : 'Přijato ') + dt(plneni(d));
     if (nadpis !== den) { den = nadpis; pruh = 0; const h = document.createElement('div'); h.className = 'den'; h.textContent = nadpis; s.append(h); }
     const el = radekDokladu(d); if (pruh++ % 2) el.classList.add('sudy'); s.append(el);
   });
@@ -498,7 +501,8 @@ function radekDokladu(d, bezCasu) {
     '<span class="k">' + (zpracovano && z.dodavatel ? '<b>' + esc(z.dodavatel) + '</b>' : zpracovano ? '<b>Neznámý dodavatel</b>' : esc(d.nazev || '')) +
       (zpracovano && z.popis ? ' · ' + esc(z.popis) : '') + (d.stran > 1 ? ' · ' + d.stran + ' str.' : '') + '</span></div>' +
     '<div class="r2">' + [zpracovano && z.datum ? 'ze dne ' + dt(z.datum) : '', zpracovano && z.duzp && z.duzp !== z.datum ? 'DUZP ' + dt(z.duzp) : '',
-      bezCasu ? '' : 'přijato ' + dt(d.den) + ' ' + esc(d.cas), zpracovano && z.splatnost && !naMiste(z.druh) ? 'splatnost ' + dt(z.splatnost) : '',
+      zpracovano && z.doslo ? '<b title="Datum přijetí napsané na dokladu">došlo ' + dt(z.doslo) + '</b>' : '',
+      bezCasu ? '' : (zpracovano && z.doslo ? 'odesláno ' : 'přijato ') + dt(d.den) + ' ' + esc(d.cas), zpracovano && z.splatnost && !naMiste(z.druh) ? 'splatnost ' + dt(z.splatnost) : '',
       zpracovano && z.cislo ? 'č. ' + esc(z.cislo) : '', zpracovano && z.vs && z.vs !== z.cislo ? 'VS ' + esc(z.vs) : '', zpracovano && z.ico ? 'IČO ' + esc(z.ico) : '',
       zpracovano && z.uhrada ? esc(z.uhrada) : '', jednotka() ? '' : '<span title="' + esc(d.kdo) + '">' + esc(zkOrg(d.kdo)) + '</span>',
       d.posila ? '👤 <span title="' + esc(d.posila) + '">' + esc(zkOsoba(d.posila, d.kdo)) + '</span>' : ''].filter(Boolean).join(' · ') + '</div>' +
@@ -563,6 +567,7 @@ function formularUpravy(d) {
   f.innerHTML = '<div><label>Druh</label><select name="druh">' + Object.keys(DRUH).map(k => '<option value="' + k + '"' + (k === z.druh ? ' selected' : '') + '>' + DRUH[k] + '</option>').join('') + '</select></div>' +
     '<div><label>Datum dokladu</label><input type="date" name="datum" value="' + esc(z.datum) + '"></div>' +
     '<div><label>Zdanitelné plnění (DUZP)</label><input type="date" name="duzp" value="' + esc(z.duzp || z.datum) + '"></div>' +
+    ('doslo' in z && !naMiste(z.druh) ? '<div><label>Došlo (datum přijetí)</label><input type="date" name="doslo" value="' + esc(z.doslo) + '"></div>' : '') +
     '<div><label>Částka vč. DPH</label><input type="text" inputmode="decimal" name="castka" value="' + (typeof z.castka === 'number' ? String(z.castka).replace('.', ',') : '') + '"></div>' +
     '<div><label>Dodavatel</label><input type="text" name="dodavatel" value="' + esc(z.dodavatel) + '"></div>' +
     '<div class="cela"><label>Poznámka účetní</label><input type="text" name="poznamka" value="' + esc(z.poznUcetni) + '"></div>' +
@@ -571,7 +576,7 @@ function formularUpravy(d) {
   f.querySelector('[data-zavrit]').onclick = () => { otevrene.delete(d.doklad); vykresli(); };
   f.querySelector('.hlavni').onclick = async ev => {
     const h = n => f.querySelector('[name=' + n + ']');
-    const ok = await volej('ucetni_oprava', { doklad: d.doklad, druh: h('druh').value, datum: h('datum').value, duzp: h('duzp').value !== (z.duzp || z.datum) ? h('duzp').value : '', castka: h('castka').value,
+    const ok = await volej('ucetni_oprava', { ...(h('doslo') && h('doslo').value !== z.doslo ? { doslo: h('doslo').value } : {}), doklad: d.doklad, druh: h('druh').value, datum: h('datum').value, duzp: h('duzp').value !== (z.duzp || z.datum) ? h('duzp').value : '', castka: h('castka').value,
       dodavatel: h('dodavatel').value, poznamka: h('poznamka').value, vyreseno: !!(h('vyreseno') && h('vyreseno').checked) }, ev.target);
     if (ok) { otevrene.delete(d.doklad); vykresli(); toast('Uloženo'); }
   };
@@ -816,11 +821,11 @@ function vykresliUpozorneni() {
 function chybaOd(text) { zprava('chyba', text); toast(text); $('zprava').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 
 function exportCsv() {
-  const h = ['Pořadové číslo', 'Doklad', 'Přijato', 'Odesílatel', 'Odeslal(a)', 'Druh', 'Datum dokladu', 'DUZP', 'Splatnost', 'Dodavatel', 'IČO', 'Číslo dokladu', 'Var. symbol',
+  const h = ['Pořadové číslo', 'Doklad', 'Přijato', 'Došlo', 'Odesílatel', 'Odeslal(a)', 'Druh', 'Datum dokladu', 'DUZP', 'Splatnost', 'Dodavatel', 'IČO', 'Číslo dokladu', 'Var. symbol',
     'Popis', 'Částka vč. DPH', 'Měna', 'Úhrada', 'Upozornění', 'Kontrola', 'Oznámeno', 'Zaúčtováno', 'Poznámka odesílatele', 'Poznámka účetní', 'Odkaz'];
   const bunka = v => { const s = String(v == null ? '' : v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const radky = vyber.map(d => { const z = d.z || {};
-    return [z.poradi || '', d.doklad, dt(d.den) + ' ' + d.cas, d.kdo, d.posila || '', DRUH[z.druh] || '', dt(z.datum), dt(z.duzp), dt(z.splatnost), z.dodavatel, z.ico, z.cislo, z.vs, z.popis,
+    return [z.poradi || '', d.doklad, dt(d.den) + ' ' + d.cas, dt(z.doslo), d.kdo, d.posila || '', DRUH[z.druh] || '', dt(z.datum), dt(z.duzp), dt(z.splatnost), z.dodavatel, z.ico, z.cislo, z.vs, z.popis,
       typeof z.castka === 'number' ? String(z.castka).replace('.', ',') : '', z.mena, z.uhrada, z.upozorneni, z.kontrola ? 'Schváleno k proplacení ' + dt(z.kontrolaDne) : z.vraceno ? 'Vráceno ' + dt(z.kontrolaDne) : '',
       dt(z.oznameno), dt(z.zauctovano), d.pozn, z.poznUcetni, d.url]; });
   const csv = '﻿' + [h].concat(radky).map(r => r.map(bunka).join(';')).join('\r\n');
