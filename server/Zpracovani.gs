@@ -1,5 +1,5 @@
-// VERZE 2026-12-22 19:19 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_ZPRACOVANI = '2026-12-22 19:19';
+// VERZE 2026-12-24 11:28 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte v LM ADMIN → Nastavení → Verze serveru)
+const VERZE_ZPRACOVANI = '2026-12-24 11:28';
 /**
  * LENKA – Zpracovani.gs
  * ----------------------------------------------------------------------------
@@ -11,7 +11,7 @@ const VERZE_ZPRACOVANI = '2026-12-22 19:19';
  *   4. Hotovost a platby kartou se jen zaúčtují; faktury/předpisy účetní schválí → odesílatel dostane e-mail, že může proplatit
  *      (s historií dříve potvrzených dokladů). Každé odeslání se zapíše do listu Oznámení.
  *
- * Spouští se samo (časovače založí uložení klíče ve Správě):
+ * Spouští se samo (časovače založí uložení klíče v LM ADMIN):
  *   zpracovatDoklady  – po přijetí dokladu a každých 15 minut (dožene i doklady odložené kvůli limitům)
  *   odeslatOznameni   – denně kolem 15:00 (účetní může poslat i hned tlačítkem)
  */
@@ -114,7 +114,7 @@ async function zpracovatDoklady() {
 
 /**
  * Spustit JEDNOU z editoru po nahrání tohoto souboru: povolí oprávnění (e-maily, časovače),
- * založí listy Doklady, Položky, Oznámení a Měsíce. Klíč Gemini se pak vkládá ve Správě.
+ * založí listy Doklady, Položky, Oznámení a Měsíce. Klíč Gemini se pak vkládá v LM ADMIN.
  */
 function povolitZpracovani() {
   const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
@@ -126,7 +126,7 @@ function povolitZpracovani() {
     Logger.log(chyba ? 'KLÍČ GEMINI NEFUNGUJE: ' + chyba : 'Klíč Gemini funguje.');
     zalozCasovace_(); Logger.log('Časovače běží.');
   }
-  else Logger.log('Hotovo. Teď vložte klíč Gemini ve Správě → Nastavení.');
+  else Logger.log('Hotovo. Teď vložte klíč Gemini v LM ADMIN → Nastavení.');
 }
 
 function jePravidelny_(t) {
@@ -141,7 +141,7 @@ function naplanujZpracovani_() {
   ScriptApp.newTrigger('zpracovatDoklady').timeBased().after(60 * 1000).create();
 }
 
-/** Založí pravidelné časovače (volá se při uložení klíče ve Správě). */
+/** Založí pravidelné časovače (volá se při uložení klíče v LM ADMIN). */
 function zalozCasovace_() {
   const props = PropertiesService.getScriptProperties();
   const vsechny = ScriptApp.getProjectTriggers();
@@ -481,7 +481,7 @@ function cenySDph_(v) {
 
 // ============================================================================
 // NÁLEŽITOSTI DOKLADU (faktura, předpis, smlouva; hotovost a karta nad 10 000 Kč)
-// Odběratel se porovnává s organizací odesílatele (Správa → odesílatel → Více… → Organizace).
+// Odběratel se porovnává s organizací odesílatele (LM ADMIN → odesílatel → Více… → Organizace).
 // Jiné IČO odběratele = červená (doklad je na jinou organizaci), ostatní nedostatky oranžově.
 // ============================================================================
 function kontrolaNalezitosti_(v, org, cervena, oranzova) {
@@ -1003,7 +1003,7 @@ function odeslatOznameni_() {
       '<p>Dobrý den,</p><p>účetní <b>schválila k proplacení</b> tyto doklady:</p>' +
       tabulka(s.nove, false) + '<p><b>Celkem schváleno k proplacení: ' + kc(soucet) + '</b></p>' +
       (hist.length ? '<h3 style="margin-top:28px">Dříve schválené doklady (posledních 6 měsíců)</h3>' + tabulka(hist, true) : '') +
-      '<p style="color:#666;font-size:12px;margin-top:28px">Zpráva je odeslána automaticky z aplikace Doklady LM. Na tento e-mail neodpovídejte, s dotazy se obraťte na účetní.</p></div>';
+      '<p style="color:#666;font-size:12px;margin-top:28px">Zpráva je odeslána automaticky z aplikace LM Doklady. Na tento e-mail neodpovídejte, s dotazy se obraťte na účetní.</p></div>';
     MailApp.sendEmail({ to: email, subject: 'Schváleno k proplacení (' + s.nove.length + ', ' + kc(soucet) + ')',
       htmlBody: html, name: 'LM účetní kancelář' });
     s.nove.forEach(i => dk.getRange(i + 2, DK.OZNAMENO).setValue(ted));
@@ -1290,7 +1290,7 @@ function vratitDoklad_(p) {
   const r = dk.getRange(radek, 1, 1, DK_HLAVICKA.length).getValues()[0];
   const kdo = String(r[DK.KDO - 1]);
   const email = emailyOdesilatelu_(ss)[kdo];
-  if (!email) throw new Error('Odesílatel „' + kdo + '“ nemá e-mail. Doplní ho správce ve Správě (Více…).');
+  if (!email) throw new Error('Odesílatel „' + kdo + '“ nemá e-mail. Doplní ho správce v LM ADMIN (Více…).');
   const tz = Session.getScriptTimeZone();
   const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const prilohy = [];
@@ -1303,8 +1303,8 @@ function vratitDoklad_(p) {
     '<p>účetní vám <b>vrací doklad ' + esc(r[DK.DOKLAD - 1]) + '</b>' + (kdy ? ' (odeslaný ' + kdy + ')' : '') + ' ke kontrole.</p>' +
     '<p style="background:#fde9c8;padding:10px;border-radius:6px"><b>Důvod:</b> ' + esc(duvod) + '</p>' +
     (r[DK.DODAVATEL - 1] || typeof r[DK.CASTKA - 1] === 'number' ? '<p>' + esc(r[DK.DODAVATEL - 1]) + (typeof r[DK.CASTKA - 1] === 'number' ? ' · ' + r[DK.CASTKA - 1] + ' Kč' : '') + '</p>' : '') +
-    '<p>' + (prilohy.length ? 'Doklad je v příloze. ' : '') + 'Prosím pošlete ho znovu (čitelně) přes aplikaci Doklady LM, nebo se obraťte na účetní.</p>' +
-    '<p style="color:#666;font-size:12px;margin-top:28px">Zpráva je odeslána automaticky z aplikace Doklady LM.</p></div>';
+    '<p>' + (prilohy.length ? 'Doklad je v příloze. ' : '') + 'Prosím pošlete ho znovu (čitelně) přes aplikaci LM Doklady, nebo se obraťte na účetní.</p>' +
+    '<p style="color:#666;font-size:12px;margin-top:28px">Zpráva je odeslána automaticky z aplikace LM Doklady.</p></div>';
   MailApp.sendEmail({ to: email, subject: 'Vrácený doklad ' + r[DK.DOKLAD - 1] + ' – ' + duvod.slice(0, 60), htmlBody: html,
     name: 'LM účetní kancelář', attachments: prilohy });
   const ted = new Date();

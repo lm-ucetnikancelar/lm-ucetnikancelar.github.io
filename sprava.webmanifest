@@ -1,6 +1,6 @@
 {
-  "name": "LM Doklady – správa",
-  "short_name": "Správa LM",
+  "name": "LM ADMIN",
+  "short_name": "LM ADMIN",
   "id": "./sprava.html",
   "start_url": "./sprava.html",
   "scope": "./sprava.html",
@@ -9,7 +9,7 @@
   "theme_color": "#13253d",
   "lang": "cs",
   "icons": [
-    { "src": "ikona-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "ikona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "ikona-admin-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "ikona-admin-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ]
 }

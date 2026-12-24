@@ -1,15 +1,15 @@
-// VERZE 2026-12-21 09:26 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte ve Správě → Nastavení → Verze serveru)
-const VERZE_SPRAVA = '2026-12-21 09:26';
+// VERZE 2026-12-24 11:28 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte v LM ADMIN → Nastavení → Verze serveru)
+const VERZE_SPRAVA = '2026-12-24 11:28';
 /**
  * LENKA – Sprava.gs
  * ----------------------------------------------------------------------------
- * Prvotní nastavení a API pro aplikaci „LENKA Správa“ (účetní).
+ * Prvotní nastavení a API pro aplikaci „LM ADMIN“.
  * Účetní pracuje jen v aplikaci na ploše, tabulku ani editor nepotřebuje.
  * Tabulka slouží jako úložiště dat (listy Odesílatelé a Příjem).
  * Přehled všech souborů: 00 SOUBORY LENKA.md
  */
 
-// Adresa aplikací na GitHub Pages (index.html = Odesílání, sprava.html = Správa)
+// Adresa aplikací na GitHub Pages (index.html = Odesílání, sprava.html = LM ADMIN)
 const ADRESA_APLIKACE = 'https://lm-ucetnikancelar.github.io/';
 
 const VYCHOZI = {
@@ -58,7 +58,7 @@ function nastavit() {
   }
   if (novaInstalace && od.getLastRow() > 1) od.getRange(2, OD.SLOZKA, od.getLastRow() - 1, 1).clearContent();
 
-  // Jednorázový kód pro první přihlášení do aplikace Správa
+  // Jednorázový kód pro první přihlášení do aplikace LM ADMIN
   const kod = String(Math.floor(100000 + Math.random() * 900000));
   props.setProperty('KOD_SPRAVY', kod);
 
@@ -71,7 +71,7 @@ function nastavit() {
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } });
 
   Logger.log('Hotovo. Složka pro doklady: ' + koren.getUrl());
-  Logger.log('KÓD PRO SPRÁVU: ' + kod + '   (zadá se jednou v ' + ADRESA_APLIKACE + 'sprava.html)');
+  Logger.log('KÓD PRO LM ADMIN: ' + kod + '   (zadá se jednou v ' + ADRESA_APLIKACE + 'sprava.html)');
 }
 
 // ============================================================================
@@ -100,7 +100,7 @@ function resetVse() {
 /**
  * Vynulování pro ostrý provoz: doklady (soubory na Disku do koše) a listy Příjem, Doklady, Položky, Měsíce, Oznámení.
  * vcetneOrganizaci = smaže i organizace a odesílatele (jejich odkazy přestanou fungovat) a zkratky.
- * Zůstane vždy: klíč Gemini, odkaz účetní, odkaz Správy, složka pro doklady, max. velikost.
+ * Zůstane vždy: klíč Gemini, odkaz účetní, odkaz LM ADMIN, složka pro doklady, max. velikost.
  */
 function vynulujData_(vcetneOrganizaci) {
   const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
@@ -143,7 +143,7 @@ function vynulujData_(vcetneOrganizaci) {
  */
 function rozhoditUkazku() {
   const pocet = rozhoditDokladyUkazka_(listOdesilatelu_());
-  Logger.log('Hotovo. Rozděleno dokladů: ' + pocet + '. V aplikaci Doklady účetní dejte ↻ Obnovit.');
+  Logger.log('Hotovo. Rozděleno dokladů: ' + pocet + '. V aplikaci LM Účetní dejte ↻ Obnovit.');
 }
 
 /**
@@ -211,7 +211,7 @@ function apiSprava_(p) {
   }
 
   const admin = props.getProperty('ADMIN_TOKEN');
-  if (!admin || p.a !== admin) throw new Error('Přístup odepřen. Odkaz na Správu je neplatný.');
+  if (!admin || p.a !== admin) throw new Error('Přístup odepřen. Odkaz na LM ADMIN je neplatný.');
   const sh = listOdesilatelu_();
 
   switch (p.akce) {
@@ -288,7 +288,7 @@ function apiSprava_(p) {
       return prehled_(sh);
     }
     case 'sprava_ucetni_poslat': {
-      // E-mail účetní s odkazem do aplikace Doklady účetní a návodem (posílá server)
+      // E-mail účetní s odkazem do aplikace LM Účetní a návodem (posílá server)
       const email = emaily_(p.email);
       if (!email) throw new Error('Zadejte e-mail účetní.');
       props.setProperty('UCETNI_EMAIL', email);
@@ -612,11 +612,11 @@ function posliOdkazOsobe_(sh, r, jmeno, email) {
   const html = '<div style="font-family:Arial,sans-serif;color:#13253d;font-size:15px;line-height:1.5;max-width:600px">' +
     '<p>Dobrý den,</p>' +
     '<p>Externí účetní Vás přidala jako odesílatele dokladů za <b>' + e(org) + '</b>. Účtenky, faktury a smlouvy jí budete posílat z telefonu: vyfotíte a odešlete.</p>' +
-    '<p style="margin:22px 0"><a href="' + e(odkaz) + '" style="background:#ba9344;color:#fff;text-decoration:none;padding:14px 22px;border-radius:10px;font-weight:bold;display:inline-block">📲 Otevřít a nainstalovat aplikaci Doklady LM</a></p>' +
+    '<p style="margin:22px 0"><a href="' + e(odkaz) + '" style="background:#ba9344;color:#fff;text-decoration:none;padding:14px 22px;border-radius:10px;font-weight:bold;display:inline-block">📲 Otevřít a nainstalovat aplikaci LM Doklady</a></p>' +
     '<h3 style="margin:20px 0 6px">Poprvé (jen jednou)</h3><ol style="padding-left:20px;margin:0">' +
       li('Otevřete tento e-mail <b>v telefonu</b> a klepněte na tlačítko výše.') +
       li('Kdyby se stránka otevřela uvnitř jiné aplikace (Gmail, Seznam…), stránka sama poradí, jak ji otevřít v <b>Chrome</b> (Android) nebo <b>Safari</b> (iPhone).') +
-      li('Na stránce rozklikněte <b>📲 Přidat na plochu telefonu</b> a postupujte podle návodu. Potom aplikaci otevírejte z ikony <b>LM</b> na ploše.') +
+      li('Na stránce rozklikněte <b>📲 Přidat na plochu telefonu</b> a postupujte podle návodu. Potom aplikaci otevírejte z ikony <b>LM Doklady</b> na ploše.') +
       li('Vaše jméno <b>' + e(jmeno) + '</b> je už vyplněné.') + '</ol>' +
     '<h3 style="margin:20px 0 6px">Aby šel doklad přečíst</h3><ul style="padding-left:20px;margin:0">' +
       li('Celý doklad v záběru, všechny 4 rohy, rovně shora, dobré světlo bez stínu a odlesku.') +
@@ -631,7 +631,7 @@ function posliOdkazOsobe_(sh, r, jmeno, email) {
     '<h3 style="margin:20px 0 6px">Mobilní data</h3><p style="margin:0">Jedna fotka dokladu má zhruba 2–5 MB. Máte-li malý datový limit, posílejte doklady na Wi-Fi. ' +
       'Na telefonu s Androidem můžete dole v aplikaci zapnout <b>📶 Odesílat jen přes Wi-Fi</b>: doklady pak počkají a odešlou se, až budete na Wi-Fi a aplikaci otevřete. Telefon vám to připomene v liště oznámení (povolte aplikaci oznámení, až se zeptá).</p>' +
     '<p style="margin-top:22px">Odkaz je určený výhradně pro Vaši osobu, dál ho prosím neposílejte. Kolega nebo kolegyně dostane vlastní od účetní.</p>' +
-    '<p style="color:#666;font-size:12px;margin-top:26px">Zpráva je odeslána automaticky z aplikace Doklady LM. S dotazy se obraťte na účetní.</p></div>';
+    '<p style="color:#666;font-size:12px;margin-top:26px">Zpráva je odeslána automaticky z aplikace LM Doklady. S dotazy se obraťte na účetní.</p></div>';
   const text = 'Dobrý den,\n\nExterní účetní Vás přidala jako odesílatele dokladů za ' + org + '.\n\nOtevřete v telefonu tento odkaz: ' + odkaz +
     '\n\nNa stránce rozklikněte „Přidat na plochu telefonu“ a postupujte podle návodu. Vaše jméno ' + jmeno + ' je už vyplněné.' +
     '\nDoklad: Vyfotit nový doklad → Odeslat a ukončit. Každý doklad zvlášť. Originální doklad předáte účetní na konci měsíce. Fotka má 2–5 MB, s malým datovým limitem posílejte na Wi-Fi.\n\nS dotazy se obraťte na účetní.';
@@ -639,7 +639,7 @@ function posliOdkazOsobe_(sh, r, jmeno, email) {
   try { pripravListOznameni_(sh.getParent()).appendRow([new Date(), org, email, 'Odkaz pro odesílání: ' + jmeno, '', '']); } catch (x) { /* záznam není nutný */ }
 }
 
-/** E-mail účetní: odkaz do aplikace Doklady účetní, první nastavení a jak s aplikací pracovat. Zapíše se do listu Oznámení. */
+/** E-mail účetní: odkaz do aplikace LM Účetní, první nastavení a jak s aplikací pracovat. Zapíše se do listu Oznámení. */
 function posliOdkazUcetni_(email) {
   const odkaz = odkazUcetni_();
   if (!odkaz) throw new Error('Odkaz zatím není k dispozici (chybí adresa aplikace).');
@@ -650,9 +650,9 @@ function posliOdkazUcetni_(email) {
   const h3 = t => '<h3 style="margin:22px 0 6px;font-size:16px">' + t + '</h3>';
   const html = '<div style="font-family:Arial,sans-serif;color:#13253d;font-size:15px;line-height:1.5;max-width:620px">' +
     '<p>Dobrý den,</p>' +
-    '<p>posíláme odkaz do aplikace <b>Doklady účetní</b>. Najdete v ní všechny doklady, které Vám školy a firmy posílají z telefonu: ' +
+    '<p>posíláme odkaz do aplikace <b>LM Účetní</b>. Najdete v ní všechny doklady, které Vám školy a firmy posílají z telefonu: ' +
       'přečtené údaje (dodavatel, číslo, datum, částka), náhled dokladu, kontrolu, schvalování faktur k proplacení a měsíční souhrny.</p>' +
-    '<p style="margin:24px 0"><a href="' + e(odkaz) + '" style="background:#ba9344;color:#fff;text-decoration:none;padding:14px 24px;border-radius:10px;font-weight:bold;display:inline-block">💻 Otevřít aplikaci Doklady účetní</a></p>' +
+    '<p style="margin:24px 0"><a href="' + e(odkaz) + '" style="background:#ba9344;color:#fff;text-decoration:none;padding:14px 24px;border-radius:10px;font-weight:bold;display:inline-block">💻 Otevřít aplikaci LM Účetní</a></p>' +
     h3('Poprvé (jen jednou)') + '<ol style="padding-left:20px;margin:0">' +
       li('Otevřete tento e-mail <b>v počítači</b> a klepněte na tlačítko výše. Nejlépe v prohlížeči <b>Chrome</b> nebo <b>Edge</b>.') +
       li('Nainstalujte si aplikaci: v adresním řádku vpravo klepněte na ikonu <b>Instalovat</b> (počítač se šipkou nebo ⊕) → <b>Instalovat</b>. ' +
@@ -670,17 +670,17 @@ function posliOdkazUcetni_(email) {
       li('Špatný doklad vrátíte odesílateli tlačítkem <b>↩ Vrátit odesílateli</b> s důvodem, odesílatel dostane e-mail.') +
       li('<b>Souhrny</b> ukazují součty po měsících a letech, <b>Odeslané e-maily</b> co aplikace komu poslala.') + '</ul>' +
     '<p style="margin-top:22px">Odkaz je určený jen pro Vás, dál ho prosím neposílejte.</p>' +
-    '<p style="color:#666;font-size:12px;margin-top:26px">Zpráva je odeslána automaticky ze Správy aplikace Doklady LM.</p></div>';
-  const text = 'Dobrý den,\n\nposíláme odkaz do aplikace Doklady účetní (přehled, kontrola a schvalování dokladů od škol):\n' + odkaz +
+    '<p style="color:#666;font-size:12px;margin-top:26px">Zpráva je odeslána automaticky z aplikace LM ADMIN.</p></div>';
+  const text = 'Dobrý den,\n\nposíláme odkaz do aplikace LM Účetní (přehled, kontrola a schvalování dokladů od škol):\n' + odkaz +
     '\n\nPoprvé: otevřete odkaz v počítači v Chrome nebo Edge a v adresním řádku klepněte na ikonu Instalovat. Náhledy dokladů se zobrazí, když je prohlížeč přihlášený Google účtem se sdílenou složkou dokladů.' +
     '\nOdesílatele přidáte pod ⚙️ vpravo nahoře (jméno, e-mail, Přidat a poslat odkaz).\n\nOdkaz je určený jen pro Vás, dál ho prosím neposílejte.';
-  MailApp.sendEmail({ to: email, subject: 'Aplikace Doklady účetní – odkaz a návod', body: text, htmlBody: html, name: 'LM účetní kancelář' });
-  try { pripravListOznameni_(SpreadsheetApp.openById(prop_('SPREADSHEET_ID'))).appendRow([new Date(), 'Účetní', email, 'Odkaz do aplikace Doklady účetní', '', '']); } catch (x) { /* záznam není nutný */ }
+  MailApp.sendEmail({ to: email, subject: 'Aplikace LM Účetní – odkaz a návod', body: text, htmlBody: html, name: 'LM účetní kancelář' });
+  try { pripravListOznameni_(SpreadsheetApp.openById(prop_('SPREADSHEET_ID'))).appendRow([new Date(), 'Účetní', email, 'Odkaz do aplikace LM Účetní', '', '']); } catch (x) { /* záznam není nutný */ }
 }
 
 // ============================================================================
 // UPOZORNĚNÍ NA NOVÉ DOKLADY (e-mail účetní: hned po přijetí, nebo jednou denně ráno)
-// Nastavuje účetní v aplikaci Doklady účetní → ⚙️ Nastavení. Ručně vložené soubory na Disk se nehlásí.
+// Nastavuje účetní v aplikaci LM Účetní → ⚙️ Nastavení. Ručně vložené soubory na Disk se nehlásí.
 // ============================================================================
 const UPOZ_REZIMY = { vypnuto: 'vypnuto', hned: 'hned po přijetí (do 10 minut, víc dokladů v jednom e-mailu)', denne: 'jednou denně v 7:00' };
 
@@ -690,7 +690,7 @@ function upozorneni_() {
     naposledy: pp.getProperty('UPOZ_NAPOSLEDY') || '' };
 }
 
-/** Uloží nastavení z aplikace Doklady účetní, přenastaví časovač a při změně pošle potvrzovací e-mail (ověří, že e-maily chodí). */
+/** Uloží nastavení z aplikace LM Účetní, přenastaví časovač a při změně pošle potvrzovací e-mail (ověří, že e-maily chodí). */
 function nastavUpozorneni_(p) {
   const rezim = UPOZ_REZIMY[p.rezim] ? p.rezim : 'vypnuto';
   const email = emaily_(p.email);
@@ -702,9 +702,9 @@ function nastavUpozorneni_(p) {
     // Nejdřív e-mail: když neodejde, nastavení se neuloží
     const html = '<div style="font-family:Arial,sans-serif;color:#13253d;font-size:15px;line-height:1.5;max-width:600px"><p>Dobrý den,</p>' +
       '<p>upozornění na nové doklady je zapnuté: <b>' + UPOZ_REZIMY[rezim] + '</b>. Tento e-mail jen ověřuje, že zprávy na tuto adresu chodí.</p>' +
-      '<p style="color:#666;font-size:12px;margin-top:26px">Vypnout nebo změnit to můžete v aplikaci Doklady účetní pod ⚙️ Nastavení.</p></div>';
+      '<p style="color:#666;font-size:12px;margin-top:26px">Vypnout nebo změnit to můžete v aplikaci LM Účetní pod ⚙️ Nastavení.</p></div>';
     MailApp.sendEmail({ to: email, subject: 'Upozornění na nové doklady je zapnuté', htmlBody: html,
-      body: 'Upozornění na nové doklady je zapnuté: ' + UPOZ_REZIMY[rezim] + '.\nVypnout nebo změnit to můžete v aplikaci Doklady účetní pod Nastavení.', name: 'LM účetní kancelář' });
+      body: 'Upozornění na nové doklady je zapnuté: ' + UPOZ_REZIMY[rezim] + '.\nVypnout nebo změnit to můžete v aplikaci LM Účetní pod Nastavení.', name: 'LM účetní kancelář' });
   }
   pp.setProperty('UPOZ_REZIM', rezim);
   if (email) pp.setProperty('UPOZ_EMAIL', email);
@@ -759,11 +759,11 @@ function upozornitNaDoklady() {
         nove.map(r => '<tr><td ' + td + '>' + cas(r[PR.CAS - 1]) + '</td><td ' + td + '>' + e(r[PR.DOKLAD - 1]) + (Number(r[PR.STRAN - 1]) > 1 ? ' <small style="color:#666">(' + r[PR.STRAN - 1] + ' str.)</small>' : '') +
           '</td><td ' + td + '><b>' + e(r[PR.KDO - 1]) + '</b>' + (r[PR.POSILA - 1] ? '<br><small style="color:#666">' + e(r[PR.POSILA - 1]) + '</small>' : '') +
           '</td><td ' + td + '>' + e(String(r[PR.POZN - 1] || '').slice(0, 200)) + '</td></tr>').join('') + '</table>' +
-        (odkaz ? '<p style="margin:24px 0"><a href="' + e(odkaz) + '" style="background:#ba9344;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:bold;display:inline-block">💻 Otevřít aplikaci Doklady účetní</a></p>' : '') +
-        '<p style="color:#666;font-size:12px;margin-top:26px">Upozornění ' + UPOZ_REZIMY[rezim] + '. Vypnout nebo změnit ho můžete v aplikaci Doklady účetní pod ⚙️ Nastavení.</p></div>';
+        (odkaz ? '<p style="margin:24px 0"><a href="' + e(odkaz) + '" style="background:#ba9344;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:bold;display:inline-block">💻 Otevřít aplikaci LM Účetní</a></p>' : '') +
+        '<p style="color:#666;font-size:12px;margin-top:26px">Upozornění ' + UPOZ_REZIMY[rezim] + '. Vypnout nebo změnit ho můžete v aplikaci LM Účetní pod ⚙️ Nastavení.</p></div>';
       const text = 'Dobrý den,\n\nnové doklady (' + nove.length + '):\n' +
         nove.map(r => cas(r[PR.CAS - 1]) + '  ' + r[PR.DOKLAD - 1] + '  ' + r[PR.KDO - 1] + (r[PR.POSILA - 1] ? ' (' + r[PR.POSILA - 1] + ')' : '') + (r[PR.POZN - 1] ? ' – ' + String(r[PR.POZN - 1]).slice(0, 200) : '')).join('\n') +
-        (odkaz ? '\n\nAplikace Doklady účetní: ' + odkaz : '');
+        (odkaz ? '\n\nAplikace LM Účetní: ' + odkaz : '');
       const predmet = (nove.length === 1 ? 'Nový doklad' : 'Nové doklady (' + nove.length + ')') + ' – ' + (org.length > 2 ? org.slice(0, 2).join(', ') + ' a další' : org.join(', '));
       MailApp.sendEmail({ to: email, subject: predmet.slice(0, 200), htmlBody: html, body: text, name: 'LM účetní kancelář' });
       pp.setProperty('UPOZ_NAPOSLEDY', Utilities.formatDate(new Date(), tz, 'd.M.yyyy H:mm'));
@@ -798,7 +798,7 @@ function doplnRadek_(sh, radek) {
     kod = tokenZOdkazu_(sh.getRange(radek, OD.ODKAZ).getValue()) || novyKod_();
     sh.getRange(radek, OD.KOD).setValue(kod);
   }
-  sh.getRange(radek, OD.ODKAZ).setValue(odkazOdesilatele_(kod) || 'Odkaz vznikne po přihlášení do Správy');
+  sh.getRange(radek, OD.ODKAZ).setValue(odkazOdesilatele_(kod) || 'Odkaz vznikne po přihlášení do LM ADMIN');
   if (!sh.getRange(radek, OD.SLOZKA).getValue()) {
     const koren = korenovaSlozka_();
     const nazev = jmeno.replace(/[\/\\]/g, '-');
@@ -844,7 +844,7 @@ function adresaAplikace_() {
 
 function korenovaSlozka_() {
   try { return DriveApp.getFolderById(prop_('ROOT_FOLDER_ID')); } catch (e) {
-    throw new Error('Složka pro doklady není dostupná. Zvolte ji ve Správě (Nastavení → Složka).');
+    throw new Error('Složka pro doklady není dostupná. Zvolte ji v LM ADMIN (Nastavení → Složka).');
   }
 }
 
@@ -895,7 +895,7 @@ function hlavickaOdesilatelu_(sh) {
 }
 
 // Odesílatelé (lidé) uvnitř organizace: sloupec Osoby = „Jméno Příjmení <e-mail>; …“.
-// Přidávají se sami na odkazu organizace nebo ve Správě. Sloupec E-mail(y) = jejich e-maily (pro oznámení).
+// Přidávají se sami na odkazu organizace nebo v LM ADMIN. Sloupec E-mail(y) = jejich e-maily (pro oznámení).
 function nactiOsobyZTextu_(t) {
   return String(t || '').split(';').map(x => x.trim()).filter(Boolean).map(x => {
     const m = /^(.*?)\s*<([^>]*)>$/.exec(x);

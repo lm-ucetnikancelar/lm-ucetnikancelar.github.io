@@ -6,11 +6,11 @@
   <meta name="theme-color" content="#13253d">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Doklady účetní">
-  <link rel="apple-touch-icon" href="ikona-180.png">
-  <link rel="icon" href="favicon.png">
+  <meta name="apple-mobile-web-app-title" content="LM Účetní">
+  <link rel="apple-touch-icon" href="ikona-ucetni-180.png">
+  <link rel="icon" href="ikona-ucetni-192.png">
   <link rel="stylesheet" href="styl.css">
-  <title>Doklady – přehled</title>
+  <title>LM Účetní</title>
   <style>
     .karta { max-width: 1800px; }
     .rozdeleni { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
@@ -655,7 +655,7 @@ function vykresliJednotku() {
   const o = org.find(x => x.jmeno === platny);
   sel.title = o && o.nazev ? o.nazev : '';
 }
-/** Záznam ze starší verze, kde řádek byl člověk (jméno a příjmení), ne organizace (stejné pravidlo jako ve Správě). */
+/** Záznam ze starší verze, kde řádek byl člověk (jméno a příjmení), ne organizace (stejné pravidlo jako v LM ADMIN). */
 function jeClovek(o) {
   return !(o.osoby || []).length && /^\S+ \S+$/.test(o.jmeno) && !/^IČO /.test(o.jmeno) && !/škol|firma|s\.r\.o|a\.s\.|obec|město|spol|^(ZŠ|MŠ|SŠ|ZUŠ|ŠJ|DDM|ŠD)\s/i.test(o.jmeno) &&
     !(o.nazev && o.nazev.toLowerCase() !== o.jmeno.toLowerCase() && /škol|organizace|s\.r\.o|a\.s\.|spol|obec|město|ústav|družstvo/i.test(o.nazev));

@@ -2,15 +2,17 @@
 <html lang="cs">
 <head>
   <meta charset="utf-8">
+  <script>/* Aplikace pro odesílání má rozsah jen index.html (ať jdou LM ADMIN a LM Účetní instalovat zvlášť) → adresa „/“ přesměruje sem */
+  if (/\/$/.test(location.pathname)) location.replace('index.html' + location.search + location.hash);</script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#13253d">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Doklady LM">
-  <link rel="apple-touch-icon" href="ikona-180.png">
-  <link rel="icon" href="favicon.png">
+  <meta name="apple-mobile-web-app-title" content="LM Doklady">
+  <link rel="apple-touch-icon" href="ikona-odesilatel-180.png">
+  <link rel="icon" href="ikona-odesilatel-192.png">
   <link rel="stylesheet" href="styl.css">
-  <title>Doklady LM</title>
+  <title>LM Doklady</title>
 </head>
 <body>
 <div class="karta">
@@ -277,8 +279,8 @@ function upozorneniWifi() {
   const n = cekaNaWifi() ? doklady.filter(d => d.stav !== 'ok' && d.stranky.some(s => s.stav === 'ceka')).length : 0;
   navigator.serviceWorker.ready.then(reg => {
     if (n && document.hidden) {
-      reg.showNotification('Doklady LM: ' + n + ' ' + (n === 1 ? 'doklad čeká' : n < 5 ? 'doklady čekají' : 'dokladů čeká') + ' na Wi-Fi', {
-        body: 'Až budete na Wi-Fi, klepněte sem a doklady se odešlou.', tag: 'lenka-wifi', icon: 'ikona-192.png',
+      reg.showNotification('LM Doklady: ' + n + ' ' + (n === 1 ? 'doklad čeká' : n < 5 ? 'doklady čekají' : 'dokladů čeká') + ' na Wi-Fi', {
+        body: 'Až budete na Wi-Fi, klepněte sem a doklady se odešlou.', tag: 'lenka-wifi', icon: 'ikona-odesilatel-192.png',
         requireInteraction: true, silent: true, data: { url: location.href } });
     } else reg.getNotifications({ tag: 'lenka-wifi' }).then(l => l.forEach(x => x.close()));
   }).catch(() => {});

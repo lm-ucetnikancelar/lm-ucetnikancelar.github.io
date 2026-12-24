@@ -6,11 +6,11 @@
   <meta name="theme-color" content="#13253d">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Správa LM">
-  <link rel="apple-touch-icon" href="ikona-180.png">
-  <link rel="icon" href="favicon.png">
+  <meta name="apple-mobile-web-app-title" content="LM ADMIN">
+  <link rel="apple-touch-icon" href="ikona-admin-180.png">
+  <link rel="icon" href="ikona-admin-192.png">
   <link rel="stylesheet" href="styl.css">
-  <title>Správa LM</title>
+  <title>LM ADMIN</title>
 <style>
   .nulovani { border: 1px solid #f0b4ae; background: #fff6f5; border-radius: 10px; padding: 10px 12px; }
   .zaskrt { display: flex; gap: 8px; align-items: center; font-size: .9rem; }
@@ -52,11 +52,11 @@
 
   <!-- První přihlášení (jednou při instalaci) -->
   <div id="prihlaseni" hidden>
-    <h1>Správa dokladů – první spuštění</h1>
+    <h1>LM ADMIN – první spuštění</h1>
     <p class="kdo">Vyplňuje se jen jednou při instalaci.</p>
     <label>Adresa webové aplikace (končí /exec)</label>
     <input type="url" id="exec" placeholder="https://script.google.com/macros/s/…/exec">
-    <label style="display:block;margin-top:10px">Kód pro správu (z Apps Script, funkce nastavit)</label>
+    <label style="display:block;margin-top:10px">Kód pro LM ADMIN (z Apps Script, funkce nastavit)</label>
     <input type="text" id="kod" inputmode="numeric" placeholder="např. 123456">
     <button class="tlacitko hlavni" id="prihlasit">Přihlásit</button>
   </div>
@@ -64,7 +64,7 @@
   <!-- Správa -->
   <div id="sprava" hidden>
     <button class="ozubene" id="ozubene" title="Nastavení"><span>⚙️</span> Nastavení</button>
-    <h1>Správa dokladů</h1>
+    <h1>LM ADMIN</h1>
     <div class="zalozky">
       <button data-zalozka="odesilatele" class="aktivni">Organizace</button>
       <button data-zalozka="doklady">Doklady</button>
@@ -99,7 +99,7 @@
       <button class="tlacitko vedlejsi male" id="aiZnovu" hidden>Zkusit znovu doklady s chybou</button>
       <p class="rada">Klíč zdarma: <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> → přihlásit se Google účtem → <b>Create API key</b> → zkopírovat. Bezplatná úroveň má denní limit; co se nestihne, zpracuje se automaticky další den.</p>
       <h2>Odkaz pro účetní</h2>
-      <p class="rada">Aplikace Doklady účetní (počítač i telefon): přehled dokladů, kontrola, schvalování, měsíční souhrny. Účetní přijde e-mail s odkazem a návodem na první nastavení a práci s aplikací (odesílá server, ne Váš Gmail).</p>
+      <p class="rada">Aplikace LM Účetní (počítač i telefon): přehled dokladů, kontrola, schvalování, měsíční souhrny. Účetní přijde e-mail s odkazem a návodem na první nastavení a práci s aplikací (odesílá server, ne Váš Gmail).</p>
       <input type="text" inputmode="email" id="ucetniEmail" placeholder="E-mail účetní" autocomplete="off">
       <button class="tlacitko zlate" id="ucetniPoslat">✉️ Poslat odkaz s návodem</button>
       <p class="kdo" id="ucetniStav"></p>
@@ -134,9 +134,9 @@
 <script>
 'use strict';
 const p = parametry('lenka-sprava');
-// Verze souborů .gs, se kterými tato Správa počítá (mění se s každou úpravou .gs).
-// Když na serveru běží starší soubor, Správa nahoře upozorní, co vložit.
-const SERVER_VERZE = { sprava: '2026-12-21 09:26', prijem: '2026-12-21 09:26', zpracovani: '2026-12-22 19:19' };
+// Verze souborů .gs, se kterými tento LM ADMIN počítá (mění se s každou úpravou .gs).
+// Když na serveru běží starší soubor, LM ADMIN nahoře upozorní, co vložit.
+const SERVER_VERZE = { sprava: '2026-12-24 11:28', prijem: '2026-12-21 09:26', zpracovani: '2026-12-24 11:28' };
 let data = null;
 const otevreneOrg = new Set();   // rozbalená organizace (vždy nejvýš jedna, zůstane rozbalená po obnovení seznamu)
 const prejmenovano = new Set();
@@ -419,7 +419,7 @@ function vykresli() {
   }
   // Odesílatel (osoba); organizace jen když je jich víc
   const viceOrg = new Set(data.doklady.map(d => d.kdo)).size > 1 || (data.odesilatele || []).length > 1;
-  // Zkratky z Doklady účetní → Nastavení (organizace podle kódu, osoba „kód|jméno“)
+  // Zkratky z LM Účetní → Nastavení (organizace podle kódu, osoba „kód|jméno“)
   const zk = data.zkratky || { o: {}, p: {} };
   const kodOrg = {}; (data.odesilatele || []).forEach(o => { kodOrg[o.jmeno] = o.k; });
   const kdo = d => {

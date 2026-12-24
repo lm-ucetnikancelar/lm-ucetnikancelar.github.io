@@ -1,6 +1,6 @@
 {
-  "name": "LM Doklady – přehled",
-  "short_name": "Doklady účetní",
+  "name": "LM Účetní",
+  "short_name": "LM Účetní",
   "id": "./ucetni.html",
   "start_url": "./ucetni.html",
   "scope": "./ucetni.html",
@@ -9,7 +9,7 @@
   "theme_color": "#13253d",
   "lang": "cs",
   "icons": [
-    { "src": "ikona-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "ikona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "ikona-ucetni-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "ikona-ucetni-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ]
 }
