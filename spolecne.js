@@ -47,6 +47,17 @@ function pripojManifest(soubor) {
 let instalace = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalace = e; document.dispatchEvent(new Event('lze-instalovat')); });
 
+/** Instalace do počítače – názvy přesně podle českého Chromu 159 (ověřeno 29.12.2026). Na našich stránkách nabízí „Instalovat aplikaci <název>“,
+ *  po instalaci „Otevřít v aplikaci <název>“ a událost beforeinstallprompt (zlaté tlačítko) už nepřijde. */
+function krokyPc() {
+  const m = document.querySelector('meta[name="apple-mobile-web-app-title"]'), nazev = esc(m ? m.content : document.title);
+  return ['<b>Chrome:</b> vpravo v adresním řádku klepněte na <b>Instalovat</b> a potvrďte <b>Instalovat</b>.',
+    'Není tam? Vpravo nahoře <b>⋮</b> → <b>Odeslat, uložit a sdílet</b> (někdy jen <b>Uložit a sdílet</b>) → <b>Instalovat aplikaci ' + nazev + '…</b>',
+    'Je tam místo toho <b>Otevřít v aplikaci</b>? Pak už je aplikace v počítači nainstalovaná a klepnutím se otevře.',
+    '<b>Edge:</b> vpravo nahoře <b>…</b> → <b>Další nástroje</b> → <b>Aplikace</b> → <b>Nainstalovat tento web jako aplikaci</b>.',
+    'V anonymním okně instalace nejde. Hotovou aplikaci najdete v nabídce Start.'];
+}
+
 /** Návod „Přidat na plochu“ podle telefonu. box = <details>, odkaz = adresa k zkopírování. */
 function navodPlocha(box, odkaz, klicSkryti) {
   if (jeZPlochy || localStorage.getItem(klicSkryti)) { box.hidden = true; return; }
@@ -62,9 +73,7 @@ function navodPlocha(box, odkaz, klicSkryti) {
     kroky = ['Otevřete odkaz v <b>Safari</b>.', 'Dole klepněte na <b>Sdílet</b> (čtvereček se šipkou ⬆️).',
       'Zvolte <b>Přidat na plochu</b> → <b>Přidat</b>.'];
   } else if (!/Mobi|Android/.test(ua)) {
-    kroky = ['V <b>Chrome</b> nebo <b>Edge</b> klepněte vpravo v adresním řádku na ikonu <b>Instalovat</b> (počítač se šipkou / ⊕).',
-      'Nebo menu <b>⋮</b> → <b>Uložit a sdílet</b> → <b>Instalovat stránku jako aplikaci</b> (v Edge: <b>Aplikace → Nainstalovat</b>).',
-      'Aplikace pak bude v nabídce Start a na liště jako samostatné okno.'];
+    kroky = krokyPc();
   } else if (/SamsungBrowser/.test(ua)) {
     kroky = ['Dole klepněte na <b>☰ Menu</b>.', 'Zvolte <b>Přidat stránku do</b> → <b>Domovská obrazovka</b>.'];
   } else {
