@@ -831,20 +831,6 @@ function vykresliUpozorneni() {
 }
 function chybaOd(text) { zprava('chyba', text); toast(text); $('zprava').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 
-function exportCsv() {
-  const h = ['Pořadové číslo', 'Doklad', 'Přijato', 'Došlo', 'Odesílatel', 'Odeslal(a)', 'Druh', 'Datum dokladu', 'DUZP', 'Splatnost', 'Dodavatel', 'IČO', 'Číslo dokladu', 'Var. symbol',
-    'Popis', 'Částka vč. DPH', 'Měna', 'Úhrada', 'Upozornění', 'Kontrola', 'Oznámeno', 'Zaúčtováno', 'Poznámka odesílatele', 'Poznámka účetní', 'Odkaz'];
-  const bunka = v => { const s = String(v == null ? '' : v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const radky = vyber.map(d => { const z = d.z || {};
-    return [z.poradi || '', d.doklad, dt(d.den) + ' ' + d.cas, dt(z.doslo), d.kdo, d.posila || '', DRUH[z.druh] || '', dt(z.datum), dt(z.duzp), dt(z.splatnost), z.dodavatel, z.ico, z.cislo, z.vs, z.popis,
-      typeof z.castka === 'number' ? String(z.castka).replace('.', ',') : '', z.mena, z.uhrada, z.upozorneni, z.kontrola ? 'Schváleno k proplacení ' + dt(z.kontrolaDne) : z.vraceno ? 'Vráceno ' + dt(z.kontrolaDne) : '',
-      dt(z.oznameno), dt(z.zauctovano), d.pozn, z.poznUcetni, d.url]; });
-  const csv = '﻿' + [h].concat(radky).map(r => r.map(bunka).join(';')).join('\r\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = 'doklady-' + new Date().toISOString().slice(0, 10) + '.csv';
-  document.body.append(a); a.click(); a.remove();
-}
 </script>
 </body>
 </html>

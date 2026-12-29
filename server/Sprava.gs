@@ -1,5 +1,5 @@
-// VERZE 2026-12-29 15:05 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte v LM ADMIN → Nastavení → Verze serveru)
-const VERZE_SPRAVA = '2026-12-29 15:05';
+// VERZE 2026-12-29 15:25 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte v LM ADMIN → Nastavení → Verze serveru)
+const VERZE_SPRAVA = '2026-12-29 15:25';
 /**
  * LENKA – Sprava.gs
  * ----------------------------------------------------------------------------
@@ -79,12 +79,6 @@ function nastavit() {
 // https://raw.githubusercontent.com/lm-ucetnikancelar/lm-ucetnikancelar.github.io/main/server/<soubor>.gs
 // vložit do editoru, uložit, Implementovat → Spravovat implementace → ✎ → Nová verze.
 // ============================================================================
-/** Samoaktualizace zrušena (11. 12. 2026) – server se aktualizuje ručním vložením souborů.
- *  Starý 15minutový časovač, pokud existuje, se při prvním spuštění sám smaže. */
-function kontrolaAktualizace() {
-  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'kontrolaAktualizace').forEach(t => ScriptApp.deleteTrigger(t));
-}
-
 /**
  * Vynulování pro ostrý provoz: doklady (soubory na Disku do koše) a listy Příjem, Doklady, Položky, Měsíce, Oznámení.
  * vcetneOrganizaci = smaže i organizace a odesílatele (jejich odkazy přestanou fungovat) a zkratky.
@@ -480,8 +474,8 @@ function prehledUcetni_() {
   try { const f = korenovaSlozka_(); slozka = { nazev: f.getName(), url: f.getUrl() }; } catch (e) { /* chybí */ }
   const sh = ss.getSheetByName(LIST_ODESILATELE);
   const emaily = emailyOdesilatelu_(ss);
-  return { doklady, slozka, mesice: mesicniSouhrn_(ss), oznameni: historieOznameni_(ss), emaily: Object.keys(emaily),
-    ai: !!prop_('GEMINI_KLIC', true), tabulka: sh ? ss.getUrl() : '', organizace: organizaceProUcetni_(sh), zkratky: zkratky_(), upozorneni: upozorneni_(),
+  return { doklady, slozka, oznameni: historieOznameni_(ss), emaily: Object.keys(emaily),
+    ai: !!prop_('GEMINI_KLIC', true), organizace: organizaceProUcetni_(sh), zkratky: zkratky_(), upozorneni: upozorneni_(),
     server: { duplicity: prop_('DUPLICITY_STAV', true) || '' } };
 }
 
