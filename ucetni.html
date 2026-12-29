@@ -545,6 +545,12 @@ function radekDokladu(d, bezCasu) {
   return el;
 }
 
+/** Server u vráceného dokladu nenašel odesílatele (poznámka „e-mail neposlán“). */
+function bezEmailu(doklad) {
+  const d = data.doklady.find(x => x.doklad === doklad);
+  return !!(d && d.z && /^Vráceno [^:]*e-mail neposlán/.test(d.z.poznUcetni || ''));
+}
+
 function formularVraceni(d) {
   const f = document.createElement('div'); f.className = 'uprava';
   f.innerHTML = '<div class="cela"><label>Důvod vrácení (přijde odesílateli e-mailem i s dokladem)</label>' +
@@ -556,7 +562,7 @@ function formularVraceni(d) {
   f.querySelector('.hlavni').onclick = async ev => {
     const duvod = [f.querySelector('[name=rychle]').value, f.querySelector('[name=duvod]').value.trim()].filter(Boolean).join(' ');
     if (!duvod) { zprava('chyba', 'Vyberte nebo napište důvod vrácení.'); return; }
-    if (await volej('ucetni_vratit', { doklad: d.doklad, duvod }, ev.target)) { otevrene.delete('v' + d.doklad); vykresli(); toast('Vráceno, e-mail odeslán. Doklad je v záložce Vrácené.'); }
+    if (await volej('ucetni_vratit', { doklad: d.doklad, duvod }, ev.target)) { otevrene.delete('v' + d.doklad); vykresli(); toast(bezEmailu(d.doklad) ? 'Vráceno, ale e-mail se neposlal: není známo, kdo doklad poslal. Dejte mu prosím vědět sami.' : 'Vráceno, e-mail odeslán. Doklad je v záložce Vrácené.'); }
   };
   return f;
 }
