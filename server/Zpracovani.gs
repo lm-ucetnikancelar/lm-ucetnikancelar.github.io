@@ -1,5 +1,5 @@
-// VERZE 2026-12-29 12:49 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte v LM ADMIN → Nastavení → Verze serveru)
-const VERZE_ZPRACOVANI = '2026-12-29 12:49';
+// VERZE 2026-12-29 12:52 · LM účetní kancelář · Zpracovani.gs   (při vložení zkontrolujte v LM ADMIN → Nastavení → Verze serveru)
+const VERZE_ZPRACOVANI = '2026-12-29 12:52';
 /**
  * LENKA – Zpracovani.gs
  * ----------------------------------------------------------------------------
@@ -1059,7 +1059,7 @@ function historieOznameni_(ss) {
   const sh = ss.getSheetByName(LIST_OZNAMENI);
   if (!sh || sh.getLastRow() < 2) return [];
   const tz = Session.getScriptTimeZone();
-  const od = Math.max(2, sh.getLastRow() - 99);
+  const od = Math.max(2, sh.getLastRow() - 299);
   return sh.getRange(od, 1, sh.getLastRow() - od + 1, 6).getValues().reverse().map(r => ({
     cas: r[0] instanceof Date ? Utilities.formatDate(r[0], tz, 'd.M.yyyy H:mm') : '', kdo: r[1], email: r[2],
     doklady: r[3], pocet: r[4], castka: r[5] }));
@@ -1429,6 +1429,32 @@ function obnovitVraceny_(p) {
   mesiceZastarale_();
 }
 
+/**
+ * Stopa po trvale smazaných dokladech (list Oznámení → LM Účetní, záložka Odeslané e-maily): číslo, kdo a kdy ho poslal, důvod.
+ * Zapisuje se PŘED smazáním: když se záznam nepovede, nic se nesmaže.
+ */
+function zapisSmazani_(ss, radky) {
+  if (!radky.length) return;
+  const tz = Session.getScriptTimeZone();
+  const ted = new Date();
+  const log = pripravListOznameni_(ss);
+  const zaznamy = radky.map(r => {
+    const duplicita = String(r[DK.UPOZORNENI - 1] || '').split('; ').find(t => t.indexOf('Duplicita') === 0);
+    const vraceno = /^Vráceno [^:]*: ([^|]*)/.exec(String(r[DK.POZN_UCETNI - 1] || ''));
+    const duvod = r[DK.STAV - 1] === 'Duplicita' ? String(duplicita || 'Duplicita').replace(/, vyřazeno do složky Duplicity$/, '')
+      : 'vráceno: ' + (vraceno ? vraceno[1].trim() : 'důvod neuveden');
+    const prijato = r[DK.PRIJATO - 1] instanceof Date ? Utilities.formatDate(r[DK.PRIJATO - 1], tz, 'd.M.yyyy H:mm') : '';
+    return [ted, String(r[DK.KDO - 1]), '(trvale smazáno)',
+      ['SMAZÁNO ' + r[DK.DOKLAD - 1], r[DK.POSILA - 1] ? 'poslal(a) ' + r[DK.POSILA - 1] : '', prijato ? 'přijato ' + prijato : '',
+        String(r[DK.DODAVATEL - 1] || ''), duvod].filter(Boolean).join(' · ').slice(0, 500),
+      1, typeof r[DK.CASTKA - 1] === 'number' ? r[DK.CASTKA - 1] : ''];
+  });
+  const od = log.getLastRow() + 1;
+  const chybi = od + zaznamy.length - 1 - log.getMaxRows();
+  if (chybi > 0) log.insertRowsAfter(log.getMaxRows(), chybi);
+  log.getRange(od, 1, zaznamy.length, 6).setValues(zaznamy);
+}
+
 /** Smaže doklady z evidence i z Disku (jen ty, které splňují podmínku – duplicita, vrácený). */
 function smazatDoklady_(doklady, podminka) {
   const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
@@ -1438,6 +1464,7 @@ function smazatDoklady_(doklady, podminka) {
   const data = dk.getRange(2, 1, dk.getLastRow() - 1, DK_HLAVICKA.length).getValues();
   const smazat = [];
   data.forEach((r, i) => { if (hledane.has(String(r[DK.DOKLAD - 1])) && podminka(r)) smazat.push({ i, r }); });
+  zapisSmazani_(ss, smazat.map(x => x.r));
   const auth = { method: 'delete', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } };
   smazat.forEach(({ r }) => {
     [r[DK.SOUBOR - 1], r[DK.ORIGINAL - 1]].map(idZOdkazu_).filter((id, k, a) => id && a.indexOf(id) === k)

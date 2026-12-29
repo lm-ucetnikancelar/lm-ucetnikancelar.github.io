@@ -226,7 +226,7 @@
     </div>
 
     <div id="z-oznameni" hidden>
-      <p class="rada" style="margin-top:0">E-maily, které aplikace poslala odesílatelům: schválené doklady k proplacení, vrácené doklady a odkazy pro nové odesílatele.</p>
+      <p class="rada" style="margin-top:0">E-maily, které aplikace poslala odesílatelům: schválené doklady k proplacení, vrácené doklady a odkazy pro nové odesílatele. Zapisují se sem i trvale smazané doklady (SMAZÁNO).</p>
       <div id="oznameni"></div>
     </div>
 
@@ -304,7 +304,7 @@ if (!p.s || !p.u) {
   $('smazatVse').onclick = ev => {
     const t = ev.target;
     if (!t.dataset.potvrdit) { t.dataset.potvrdit = '1'; t.textContent = 'Opravdu smazat ' + vyber.length + ' duplicit z evidence i Disku? Klepněte znovu'; setTimeout(() => { delete t.dataset.potvrdit; t.textContent = '🗑 Smazat trvale všechny zobrazené duplicity'; }, 5000); return; }
-    volej('ucetni_smazat_duplicity', { doklady: vyber.map(d => d.doklad) }, t).then(ok => ok && toast('Duplicity smazány'));
+    volej('ucetni_smazat_duplicity', { doklady: vyber.map(d => d.doklad) }, t).then(ok => ok && toast('Duplicity smazány' + stopaSmazani(vyber[0].doklad)));
   };
   window.addEventListener('resize', prizpusobVysku);
   $('oznamit').onclick = async ev => {
@@ -528,8 +528,8 @@ function radekDokladu(d, bezCasu) {
   const sm = na('smazat', ev => {
     const t = ev.target;
     if (!t.dataset.potvrdit) { t.dataset.potvrdit = '1'; t.textContent = 'Opravdu smazat z evidence i Disku? Klepněte znovu'; setTimeout(() => { delete t.dataset.potvrdit; t.textContent = '🗑 Smazat trvale'; }, 5000); return; }
-    if (duplicita) volej('ucetni_smazat_duplicity', { doklady: [d.doklad] }, t).then(ok => ok && toast('Duplicita smazána'));
-    else volej('ucetni_smazat_vracene', { doklady: [d.doklad] }, t).then(ok => ok && toast('Doklad smazán'));
+    if (duplicita) volej('ucetni_smazat_duplicity', { doklady: [d.doklad] }, t).then(ok => ok && toast('Duplicita smazána' + stopaSmazani(d.doklad)));
+    else volej('ucetni_smazat_vracene', { doklady: [d.doklad] }, t).then(ok => ok && toast('Doklad smazán' + stopaSmazani(d.doklad)));
   });
   na('obnovit', ev => volej('ucetni_obnovit', { doklad: d.doklad }, ev.target).then(ok => ok && toast('Obnoveno – doklad je zpět v evidenci')));
   na('zauctovat', ev => volej('ucetni_zauctovat', { doklady: [d.doklad], ok: true }, ev.target).then(ok => ok && toast('Zaúčtováno – přesunuto do Zaúčtovaných')));
@@ -543,6 +543,11 @@ function radekDokladu(d, bezCasu) {
   const u = na('upravit', () => { if (otevrene.has(d.doklad)) otevrene.delete(d.doklad); else otevrene.add(d.doklad); vykresli(); });
   if (u && otevrene.has(d.doklad)) el.append(formularUpravy(d));
   return el;
+}
+
+/** Potvrzení, že server o smazání zapsal záznam (starší server ho nezapisuje). */
+function stopaSmazani(doklad) {
+  return (data.oznameni || []).some(x => String(x.doklady).indexOf('SMAZÁNO ' + doklad + ' ') === 0) ? '. Záznam je v Odeslané e-maily.' : '';
 }
 
 /** Server u vráceného dokladu nenašel odesílatele (poznámka „e-mail neposlán“). */
