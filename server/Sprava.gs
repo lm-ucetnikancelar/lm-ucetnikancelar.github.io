@@ -1,5 +1,5 @@
-// VERZE 2026-12-24 11:28 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte v LM ADMIN → Nastavení → Verze serveru)
-const VERZE_SPRAVA = '2026-12-24 11:28';
+// VERZE 2026-12-29 15:05 · LM účetní kancelář · Sprava.gs   (při vložení zkontrolujte v LM ADMIN → Nastavení → Verze serveru)
+const VERZE_SPRAVA = '2026-12-29 15:05';
 /**
  * LENKA – Sprava.gs
  * ----------------------------------------------------------------------------
@@ -85,18 +85,6 @@ function kontrolaAktualizace() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'kontrolaAktualizace').forEach(t => ScriptApp.deleteTrigger(t));
 }
 
-// ============================================================================
-// RESET PŘED OSTRÝM PROVOZEM – spustit z editoru: vybrat „resetVse“ → Spustit
-// Smaže všechny doklady (soubory do koše Disku, obnovitelné 30 dní), vyprázdní listy
-// Příjem, Doklady, Položky, Měsíce, Oznámení a číslování začne znovu od D00001.
-// Ponechá odesílatele (jejich odkazy dál fungují), nastavení, klíč Gemini a odkaz účetní.
-// ============================================================================
-function resetVse() {
-  const v = vynulujData_(false);
-  Logger.log('Hotovo. Do koše přesunuto souborů: ' + v.soubory + '. Listy vyprázdněny, další doklad bude D00001.');
-  Logger.log('Organizace, odesílatelé, jejich odkazy, klíč Gemini a odkaz účetní zůstaly.');
-}
-
 /**
  * Vynulování pro ostrý provoz: doklady (soubory na Disku do koše) a listy Příjem, Doklady, Položky, Měsíce, Oznámení.
  * vcetneOrganizaci = smaže i organizace a odesílatele (jejich odkazy přestanou fungovat) a zkratky.
@@ -135,59 +123,6 @@ function vynulujData_(vcetneOrganizaci) {
   } finally {
     lock.releaseLock();
   }
-}
-
-/**
- * JEDNORÁZOVĚ z Apps Scriptu (vybrat funkci rozhoditUkazku → Spustit):
- * rozdělí doklady náhodně mezi aktivní organizace s IČO a jejich osoby, pro předvedení.
- */
-function rozhoditUkazku() {
-  const pocet = rozhoditDokladyUkazka_(listOdesilatelu_());
-  Logger.log('Hotovo. Rozděleno dokladů: ' + pocet + '. V aplikaci LM Účetní dejte ↻ Obnovit.');
-}
-
-/**
- * Ukázka: rozdělí existující doklady náhodně mezi organizace (s IČO, aktivní) a jejich osoby.
- * Soubory na Disku zůstávají, kde jsou; mění se jen list Doklady (Odesílatel, Odeslal(a)).
- * Upozornění na jiného odběratele se u přeřazených dokladů smažou (doklad byl původně jiné organizace).
- */
-function rozhoditDokladyUkazka_(sh) {
-  const ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
-  const orgs = organizaceProUcetni_(sh).filter(o => o.aktivni && o.ico);
-  if (!orgs.length) throw new Error('Nejsou žádné aktivní organizace s IČO.');
-  const dk = ss.getSheetByName(LIST_DOKLADY);
-  if (!dk || dk.getLastRow() < 2) throw new Error('Zatím nejsou žádné doklady.');
-  const n = dk.getLastRow() - 1;
-  const rozsah = dk.getRange(2, 1, n, Math.max(dk.getLastColumn(), DK.POSILA));
-  const radky = rozsah.getValues();
-  const nahodne = a => a[Math.floor(Math.random() * a.length)];
-  const pocty = {};
-  let pocet = 0;
-  radky.forEach(r => {
-    if (!String(r[DK.DOKLAD - 1]).trim()) return;
-    const o = nahodne(orgs);
-    r[DK.KDO - 1] = o.jmeno;
-    r[DK.POSILA - 1] = o.osoby.length ? nahodne(o.osoby).jmeno : '';
-    const texty = String(r[DK.UPOZORNENI - 1] || '').split('; ').filter(Boolean);
-    const zbyle = texty.filter(t => !/odběratel/i.test(t));
-    if (zbyle.length !== texty.length) {
-      const z = Number(r[DK.ZAVAZNOST - 1]) || 0;
-      const bylaCervena = texty.some(t => /jiné IČO odběratele/.test(t));
-      r[DK.UPOZORNENI - 1] = zbyle.join('; ');
-      r[DK.ZAVAZNOST - 1] = !zbyle.length ? 0 : (z === 2 && bylaCervena && r[DK.KONTROLA - 1] !== 'Vráceno' ? 1 : z);
-    }
-    pocty[o.jmeno] = (pocty[o.jmeno] || 0) + 1;
-    pocet++;
-  });
-  rozsah.setValues(radky);
-  // počty dokladů u organizací
-  const vse = sh.getRange(2, 1, sh.getLastRow() - 1, OD.POCET).getValues();
-  vse.forEach((r, i) => {
-    const j = String(r[OD.JMENO - 1]).trim();
-    if (j && orgs.some(o => o.jmeno === j)) sh.getRange(i + 2, OD.POCET).setValue(pocty[j] || 0);
-  });
-  prepocitejMesice_(ss);
-  return pocet;
 }
 
 // ============================================================================
@@ -387,21 +322,11 @@ function prehled_(sh) {
       });
     });
   }
-  const pr = sh.getParent().getSheetByName(LIST_PRIJEM);
-  const doklady = [];
-  if (pr.getLastRow() > 1) {
-    const od = Math.max(2, pr.getLastRow() - 29);
-    pr.getRange(od, 1, pr.getLastRow() - od + 1, PR_HLAVICKA.length).getValues().reverse().forEach(r => doklady.push({
-      cas: r[PR.CAS - 1] ? Utilities.formatDate(new Date(r[PR.CAS - 1]), tz, 'd.M. H:mm') : '',
-      kdo: r[PR.KDO - 1], posila: String(r[PR.POSILA - 1] || ''), nazev: r[PR.NAZEV - 1], stran: r[PR.STRAN - 1], url: r[PR.SOUBOR - 1],
-      stav: r[PR.STAV - 1] || 'Hotovo',
-    }));
-  }
   let slozka = null;
   try { const f = korenovaSlozka_(); slozka = { nazev: f.getName(), url: f.getUrl() }; } catch (e) { /* chybí */ }
   const pp = PropertiesService.getScriptProperties();
-  return { odesilatele, doklady, slozka, maxMb: cfg_().maxMb, ucetni: odkazUcetni_(),
-    ucetniEmail: pp.getProperty('UCETNI_EMAIL') || '', ucetniOdeslano: pp.getProperty('UCETNI_ODESLANO') || '', ai: stavAi_(), verze: verzeServeru_(), zkratky: zkratky_() };
+  return { odesilatele, slozka, maxMb: cfg_().maxMb, ucetni: odkazUcetni_(),
+    ucetniEmail: pp.getProperty('UCETNI_EMAIL') || '', ucetniOdeslano: pp.getProperty('UCETNI_ODESLANO') || '', ai: stavAi_(), verze: verzeServeru_() };
 }
 
 /** Odkaz do aplikace pro účetní (jen prohlížení dokladů). */
